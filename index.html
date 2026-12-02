@@ -272,7 +272,7 @@ document.dispatchEvent(new Event('fbready'));
 <script>
 // ── 앱 버전 자동 갱신 ──
 // 새 버전 배포 시: 아래 APP_VERSION 숫자를 +1, version.json의 version도 같은 숫자로 올림
-const APP_VERSION = 5;
+const APP_VERSION = 6;
 (function checkAppVersion(){
   try{
     fetch('version.json?t=' + Date.now(), {cache:'no-store'})
@@ -2599,11 +2599,10 @@ function sendInquiry(){
   /* 문자 알림 — 테스트 버전은 보내지 않는다 (실사용 문의만 알림) */
   if(!RJ_TEST){
     try{
+      /* rj-v8: 받는 번호·문자 틀은 서버가 정한다(api/send-sms.js). 화면은 문의 내용만 넘긴다. */
       fetch('https://roadjob.vercel.app/api/send-sms', {
         method:'POST', headers:{'Content-Type':'application/json'},
-        body: JSON.stringify({ receiver:'010-3660-3911',
-          msg:'[로드잡 문의] ('+rec.roleText+(rec.name?'/'+rec.name:'')+') '+type+' — '+text.slice(0,40)
-              +(contact?'\n회신: '+contact:'') })
+        body: JSON.stringify({ role:role, name:rec.name, type:type, text:text, contact:contact })
       }).catch(function(){});
     }catch(e){}
   }

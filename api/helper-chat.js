@@ -30,17 +30,14 @@
 // 키는 Vercel 환경변수에만 둔다: ANTHROPIC_API_KEY
 // ────────────────────────────────────────────────────────────────────────────
 
-/* 발송·과금 API 보호 — 허용 목록 밖 출처(주소 없음 = curl 등 포함)는 거부한다.
-   형제 앱으로 복사할 때는 이 줄만 바꾼다.
-   ⚠ send-sms.js 와 달리 로드잡 3개만 둔다 — 돈 나가는 API 라 최소 권한.
-      코스로드 앱은 자기 쪽 cosroad.vercel.app/api/helper-chat 을 부르므로
-      여기에 cosroad 도메인을 다시 넣을 이유가 없다. */
-const ALLOWED = ['https://roadjob.co.kr', 'https://www.roadjob.co.kr', 'https://roadjob.vercel.app'];
+/* 발송·과금 API 보호 (rj-v8) — 출처 확인·CORS 는 lib/rj-guard.js openGate() 로 옮겼다(로드잡 3개 주소만).
+   Origin 은 브라우저 밖에서 위조할 수 있으므로, 진짜 문지기는 아래 서버 하루 상한(AI_PER_DAY)이다. */
+import { openGate, dailyHit, AI_PER_DAY } from '../lib/rj-guard.js';
 
 const MODEL = 'claude-haiku-4-5';
 const MAX_TOKENS = 500;
 const MAX_Q = 500;
-const MAX_KNOWLEDGE = 80000;
+const MAX_KNOWLEDGE = 12000;   /* rj-v8: 80000 → 12000 (실제 문답표 약 6,800자 — 악용 시 1회 비용 상한) */
 
 /* 클라이언트가 보낸 짧은 표시값(앱 이름·도우미 이름) 정리 —
    프롬프트에 그대로 들어가므로 길이를 자르고 줄바꿈을 없앤다. */
@@ -62,16 +59,7 @@ function buildSystem(name, app, role, knowledge) {
 }
 
 export default async function handler(req, res) {
-  const origin = req.headers.origin || '';
-  res.setHeader('Access-Control-Allow-Origin', ALLOWED.includes(origin) ? origin : ALLOWED[0]);
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-
-  if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, message: 'POST만 허용됩니다.' });
-  if (!ALLOWED.includes(origin)) {
-    return res.status(403).json({ ok: false, message: '허용되지 않은 출처입니다.' });
-  }
+  if (openGate(req, res)) return;
 
   try {
     const b = req.body || {};
@@ -95,6 +83,11 @@ export default async function handler(req, res) {
     const KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
     if (!KEY) {
       return res.status(200).json({ ok: false, message: 'AI 준비 중' });
+    }
+
+    /* 서버 하루 상한 — 넘으면 앱은 기존 「문의 보내기」 안내로 내려간다(ok:false 처리 그대로) */
+    if (!(await dailyHit('ai', AI_PER_DAY))) {
+      return res.status(200).json({ ok: false, message: '오늘 AI 답변 한도를 넘었어요' });
     }
 
     const r = await fetch('https://api.anthropic.com/v1/messages', {
