@@ -32,7 +32,51 @@
 
 /* 발송·과금 API 보호 (rj-v8) — 출처 확인·CORS 는 lib/rj-guard.js openGate() 로 옮겼다(로드잡 3개 주소만).
    Origin 은 브라우저 밖에서 위조할 수 있으므로, 진짜 문지기는 아래 서버 하루 상한(AI_PER_DAY)이다. */
-import { openGate, dailyHit, AI_PER_DAY } from '../lib/rj-guard.js';
+import { openGate, dailyHit, dailyCount, AI_PER_DAY } from '../lib/rj-guard.js';
+import { relayReady, relaySms } from '../lib/rj-relay.js';
+
+/* ── AI 오류 알림 (rj-v10, 허브 요청 12-06) ──────────────────────────────
+   교훈: rj-v5(08-17) 부터 12-06 까지 Anthropic 크레딧 0 으로 AI 가 한 번도 못 답했는데,
+   서버는 모든 오류를 200 ok:false 로, 화면은 「준비된 도움말에 없네요」 로 똑같이 보여 아무도 몰랐다.
+   → ① 오류 종류(kind)를 나눠 로그에 남긴다  ② 응답에 reason 을 실어 화면이 「문답 없음」 과 구분한다
+     ③ 하루 첫 오류 때 사장님 폰에 문자 1통(코스로드 중계 · rj_guard ai_err_<한국날짜> 로 셈 · 하루 최대 1통)
+   kind: credit(크레딧 부족) · auth(키 401/403) · rate(429) · overloaded(5xx·529) · no_key(키 없음)
+         bad_response(JSON 아님) · empty(빈 답) · network(연결 실패) · other
+   ★ 성공도 한 줄 남긴다(「AI 답변 ok」) — 배포 뒤 「AI 실제 답변 1건」 을 로그로 확인하려고. 질문·답 원문은 안 남김. */
+function aiErrKind(status, err) {
+  const t = String((err && err.type) || ''), m = String((err && err.message) || '');
+  if (/credit balance/i.test(m)) return 'credit';
+  if (status === 401 || status === 403 || t === 'authentication_error' || t === 'permission_error') return 'auth';
+  if (status === 429 || t === 'rate_limit_error') return 'rate';
+  if (status >= 500 || t === 'overloaded_error' || t === 'api_error') return 'overloaded';
+  return 'other';
+}
+async function aiFail(res, kind, status) {
+  console.error('[helper-chat] AI 오류 kind=' + kind + ' status=' + (status || 0));
+  try {
+    if ((await dailyCount('ai_err')) === 1) {           // 하루 첫 오류만 — 하루 최대 1통
+      const KEY = process.env.ALIGO_KEY, USERID = process.env.ALIGO_USER_ID, SENDER = process.env.ALIGO_SENDER;
+      const TO = String(process.env.RJ_OWNER_PHONE || '').replace(/[^0-9]/g, '');
+      if (KEY && USERID && SENDER && /^01[0-9]{8,9}$/.test(TO) && relayReady()) {
+        const form = new URLSearchParams();
+        form.append('key', KEY);
+        form.append('user_id', USERID);
+        form.append('sender', SENDER);
+        form.append('receiver', TO);
+        form.append('msg', '[로드잡] 로디 AI 오류(' + kind + ') — 손님 AI 답변이 안 됩니다. '
+          + (kind === 'credit' ? 'Anthropic 콘솔 크레딧(로드잡 키의 조직) 확인' : 'Vercel 로그 확인'));
+        form.append('msg_type', 'SMS');
+        form.append('title', '로드잡');
+        await relaySms(form, 'helper-chat 알림');       // 1회 — 재시도 없음
+      } else {
+        console.error('[helper-chat] 오류 알림 못 보냄 — 알리고·RJ_OWNER_PHONE·RELAY 설정 없음');
+      }
+    }
+  } catch (e) {
+    console.error('[helper-chat] 오류 알림 실패', e && e.message);
+  }
+  return res.status(200).json({ ok: false, reason: 'api_error', message: 'AI 답변을 잠시 쓸 수 없어요' });
+}
 
 const MODEL = 'claude-haiku-4-5';
 const MAX_TOKENS = 500;
@@ -81,16 +125,16 @@ export default async function handler(req, res) {
     }
 
     const KEY = (process.env.ANTHROPIC_API_KEY || '').trim();
-    if (!KEY) {
-      return res.status(200).json({ ok: false, message: 'AI 준비 중' });
-    }
+    if (!KEY) return aiFail(res, 'no_key', 0);
 
     /* 서버 하루 상한 — 넘으면 앱은 기존 「문의 보내기」 안내로 내려간다(ok:false 처리 그대로) */
     if (!(await dailyHit('ai', AI_PER_DAY))) {
-      return res.status(200).json({ ok: false, message: '오늘 AI 답변 한도를 넘었어요' });
+      return res.status(200).json({ ok: false, reason: 'limit', message: '오늘 AI 답변 한도를 넘었어요' });
     }
 
-    const r = await fetch('https://api.anthropic.com/v1/messages', {
+    let r;
+    try {
+      r = await fetch('https://api.anthropic.com/v1/messages', {
       method: 'POST',
       headers: {
         'x-api-key': KEY,
@@ -103,7 +147,11 @@ export default async function handler(req, res) {
         system: buildSystem(name, app, role, knowledge),
         messages: [{ role: 'user', content: q }]
       })
-    });
+      });
+    } catch (netErr) {
+      console.error('helper-chat 연결 실패:', netErr && netErr.message);
+      return aiFail(res, 'network', 0);
+    }
 
     /* 원문을 text 로 받아 JSON 파싱 실패까지 로그로 남긴다 (검증 3원칙 C).
        키와 질문자 질문(개인정보 섞일 수 있음)은 로그에 남기지 않는다. */
@@ -111,13 +159,13 @@ export default async function handler(req, res) {
     let j = null;
     try { j = JSON.parse(raw); } catch (parseErr) {
       console.error('helper-chat 응답이 JSON 아님:', r.status, raw.slice(0, 300));
-      return res.status(200).json({ ok: false, message: 'AI 응답 형식 오류' });
+      return aiFail(res, 'bad_response', r.status);
     }
 
     if (!r.ok || (j && j.type === 'error')) {
       const err = (j && j.error) || {};
       console.error('helper-chat 오류:', r.status, err.type || '', String(err.message || '').slice(0, 200));
-      return res.status(200).json({ ok: false, message: 'AI 응답을 받지 못했어요' });
+      return aiFail(res, aiErrKind(r.status, err), r.status);
     }
 
     /* content 배열에서 텍스트 블록만 모은다 (명세: type==='text' 인 블록의 .text) */
@@ -128,9 +176,11 @@ export default async function handler(req, res) {
 
     if (!answer) {
       console.error('helper-chat 빈 응답:', r.status, 'stop_reason=' + (j && j.stop_reason));
-      return res.status(200).json({ ok: false, message: 'AI 응답이 비어 있어요' });
+      return aiFail(res, 'empty', r.status);
     }
 
+    const u = (j && j.usage) || {};
+    console.log('[helper-chat] AI 답변 ok in=' + (u.input_tokens || 0) + ' out=' + (u.output_tokens || 0));
     return res.status(200).json({ ok: true, answer: answer });
   } catch (e) {
     console.error('helper-chat 서버 오류:', e && e.message);

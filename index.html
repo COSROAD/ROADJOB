@@ -272,7 +272,7 @@ document.dispatchEvent(new Event('fbready'));
 <script>
 // ── 앱 버전 자동 갱신 ──
 // 새 버전 배포 시: 아래 APP_VERSION 숫자를 +1, version.json의 version도 같은 숫자로 올림
-const APP_VERSION = 6;
+const APP_VERSION = 7;
 (function checkAppVersion(){
   try{
     fetch('version.json?t=' + Date.now(), {cache:'no-store'})
@@ -2409,10 +2409,14 @@ function helperAskAI(text){
     return;
   }
   helperPush('bot','<span id="helper-ai-wait">로디가 답을 찾고 있어요… 🤔</span>');
-  function fallback(){
+  /* rj-v10: 실패 문구를 「문답 없음」 과 구분 — 예전엔 AI 고장도 「준비된 도움말에 없네요」 로 보여 08-17~12-06 아무도 몰랐다.
+     서버 reason: limit(서버 하루 한도) / api_error(크레딧·키·과부하 등 — 서버가 사장님께 문자 알림) */
+  function fallback(reason){
     var w = document.getElementById('helper-ai-wait');
     if(w && w.parentNode && w.parentNode.parentNode) w.parentNode.parentNode.remove();
-    helperPush('bot','그 내용은 준비된 도움말에 없네요.\n문의를 남겨주시면 확인하고 직접 답해드릴게요!');
+    helperPush('bot', reason==='limit'
+      ? '오늘은 AI 답변 한도를 다 썼어요 🙏\n문의를 남겨주시면 확인하고 직접 답해드릴게요!'
+      : '지금은 AI 답변을 잠시 쓸 수 없어요 🙏\n문의를 남겨주시면 확인하고 직접 답해드릴게요!');
     var b1 = document.getElementById('helper-msgs');
     if(b1) b1.insertAdjacentHTML('beforeend', helperInqBtnHtml());
   }
@@ -2425,7 +2429,7 @@ function helperAskAI(text){
   })
     .then(function(r){ return r.json(); })
     .then(function(j){
-      if(!j || !j.ok || !j.answer){ fallback(); return; }
+      if(!j || !j.ok || !j.answer){ fallback(j && j.reason); return; }
       helperAiBump();
       var w = document.getElementById('helper-ai-wait');
       if(w && w.parentNode && w.parentNode.parentNode) w.parentNode.parentNode.remove();

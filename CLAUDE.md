@@ -103,15 +103,25 @@ Vercel 에서 `apis.aligo.in` 을 직접 부르면 Vercel IP 가 무엇이든 `-
 
 - `api/rc-quick.js` — 티맵: 주소 검색 · 거리 계산 · 경로 최적화 · 역지오코딩
 - `api/rc-notify.js` — 알리고 SMS: 채용 알림(applications) · 퀵 주문 알림(orders)
-- `api/send-sms.js` — 알리고 SMS 범용 중계. **도우미 챗 문의 알림**이 이걸 쓴다. 허용 출처(ALLOWED) 밖에서 오면 403
-- `index.html`이 부르는 주소 4곳: `https://roadjob.vercel.app/api/rc-quick` ×3, `.../api/rc-notify` ×1
+- `api/send-sms.js` — **도우미 챗 문의 알림 전용**(rj-v8: 받는 번호 = `RJ_OWNER_PHONE` 서버 고정 · 본문 서버 생성 · 하루 50건, `lib/rj-guard.js`)
+- `api/helper-chat.js` — 로디 AI(Anthropic Messages API, `claude-haiku-4-5`). 문답표에 없는 질문만 부른다. 하루 300회(`lib/rj-guard.js`)
+  - ★ **Anthropic API 크레딧에 의존한다.** `ANTHROPIC_API_KEY` 가 만들어진 **조직(Organization)의 Console 크레딧**이 0 이면 모든 AI 답변이 실패한다(응답 400 `credit balance is too low`). 08-17 연결 뒤 12-06 까지 이 상태였는데 실패가 가려져 아무도 몰랐다.
+  - 크레딧은 **조직마다 따로**이고, claude.ai 요금제의 사용 크레딧과도 **별개**다. 키를 바꾸거나 충전할 때 「그 키의 조직」 인지 확인한다. Console Billing 의 자동 충전(auto-reload)을 켜 두기를 권한다.
+  - rj-v10: 오류 종류(kind: credit·auth·rate·overloaded·no_key·bad_response·empty·network)를 로그에 남기고, **하루 첫 오류 때 사장님 폰에 문자 1통**(`rj_guard` `ai_err_<한국날짜>` 로 셈), 화면은 「지금은 AI 답변을 잠시 쓸 수 없어요」 로 「문답 없음」 과 구분한다. 성공은 로그 `[helper-chat] AI 답변 ok` 한 줄.
+- `index.html`이 부르는 주소 6곳: `https://roadjob.vercel.app/api/rc-quick` ×3, `.../api/rc-notify` ×1, `.../api/send-sms` ×1, `.../api/helper-chat` ×1
 
 **상대경로(`/api/…`)가 아니라 절대주소를 쓰는 이유**: `roadjob.co.kr` 은 아직 **GitHub Pages**가 서빙한다(Pages에는 `/api`가 없고 POST는 405). 절대주소라 Pages에서 서빙되는 지금도, 도메인을 Vercel로 옮긴 뒤에도 똑같이 동작한다. 도메인 이사 후 상대경로로 바꾸고 싶으면 그때 별도로 정한다.
 
 배포 설정: `vercel.json` — 서울 리전 `icn1`, `maxDuration` 15초 (코스로드와 동일).
 `package.json`은 **일부러 두지 않는다** — 코스로드도 없이 ESM(`export default`) `.js`가 Vercel 자동 인식으로 돌고 있어, 조건을 똑같이 맞춘 것이다.
 
-필요한 Vercel 환경변수(값은 콘솔에만): `RC_TMAP_KEY`(또는 `TMAP_KEY`) / `ALIGO_KEY` · `ALIGO_USER_ID` · `ALIGO_SENDER` / `RC_SA_EMAIL` · `RC_SA_KEY`
+필요한 Vercel 환경변수(값은 콘솔에만): `RC_TMAP_KEY`(또는 `TMAP_KEY`) / `ALIGO_KEY` · `ALIGO_USER_ID` · `ALIGO_SENDER` / `RC_SA_EMAIL` · `RC_SA_KEY` / `RJ_OWNER_PHONE` / `RELAY_URL` · `RELAY_TOKEN` / `ANTHROPIC_API_KEY`
+환경변수를 바꾸면 **Redeploy 해야** 반영된다.
+
+**배포 뒤 점검 (돈 나가는 외부 서비스는 가짜 실행만으로 끝내지 않는다 — 12-06 교훈)**
+- [ ] 문자: 로디 「문의 보내기」 1건 → 사장님 폰 도착 · Vercel 로그에 `[relay] … 상태` 줄 없음
+- [ ] **AI: 로디에 문답표 밖 질문 1건 → 화면에 「AI 답변이에요」 캡션 · Vercel 로그에 `[helper-chat] AI 답변 ok`**
+- [ ] 결과를 보고문에 적는다. 못 했으면 「미확인」 으로 적고 다음작업 메모의 맨 위 할 일로 올린다
 
 **API 변경은 절대규칙 6에 따라 push 전 확인 대상이다.**
 
@@ -143,6 +153,7 @@ Vercel 에서 `apis.aligo.in` 을 직접 부르면 Vercel IP 가 무엇이든 `-
 7. [ ] Storage 새 경로면 콘솔 규칙 추가 안내를 보고에 넣었는가 (함정 ②)
 8. [ ] **사용자 기능을 건드렸으면 `HELP_QA` 문답표도 고쳤는가 (9절 · 함정 ③)**
 9. [ ] push 후 fresh clone 으로 재검사
+10. [ ] api(문자·AI·티맵)를 건드렸으면 6절 「배포 뒤 점검」 을 실제로 했는가 — AI 는 실제 답변 1건(로그 `AI 답변 ok`)까지
 
 ---
 
