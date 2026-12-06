@@ -22,7 +22,10 @@ import { relayReady, relaySms } from '../lib/rj-relay.js';
 const RC_PROJECT = 'roadcrew-1e9cd';
 const RC_WEB_KEY = 'AIzaSyBUed_pgSzq6kmtZ3y5fPexV-7mEGzJSuw';
 const FS = `https://firestore.googleapis.com/v1/projects/${RC_PROJECT}/databases/(default)/documents`;
-const ALLOWED = ['https://roadjob.co.kr', 'https://www.roadjob.co.kr', 'https://roadcrew.kr', 'https://www.roadcrew.kr'];
+/* 허용 출처 (rj-v11) — 로드잡 앱이 열리는 주소 3개. roadjob.vercel.app 이 빠져 있어 그 주소로 연 앱에서
+   채용·퀵 알림이 CORS(사전 요청)에서 막혔다(코드탭 실측 12-03). 옛 로드크루 주소 2개는 정리.
+   ※ 이것은 브라우저용 CORS 설정 — 진짜 문지기는 아래 로그인 토큰 확인이다. */
+const ALLOWED = ['https://roadjob.co.kr', 'https://www.roadjob.co.kr', 'https://roadjob.vercel.app'];
 
 let _tok = null;
 
