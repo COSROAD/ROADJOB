@@ -101,7 +101,7 @@ Vercel 에서 `apis.aligo.in` 을 직접 부르면 Vercel IP 가 무엇이든 `-
 
 서버 API는 **이 저장소의 `api/`** → **로드잡 전용 Vercel(`roadjob.vercel.app`)로 배포됨.** 코스로드 의존은 **알리고 문자 중계(relay.cosroad.com) 하나뿐** — 5절 ④.
 
-- `api/rc-quick.js` — 티맵: 주소 검색 · 거리 계산 · 경로 최적화 · 역지오코딩
+- `api/rc-quick.js` — 티맵: 주소 검색 · 거리 계산 · 역지오코딩. rj-v13: 출처 로드잡 3개 주소만(`lib/rj-guard.js` openGate, 그 밖 403) · 경로 최적화(유료)는 `OPTIMIZE_ON = false` 로 막음(로드잡 앱 안 씀, 코스로드는 자기 서버)
 - `api/rc-notify.js` — 알리고 SMS: 채용 알림(applications) · 퀵 주문 알림(orders)
 - `api/send-sms.js` — **도우미 챗 문의 알림 전용**(rj-v8: 받는 번호 = `RJ_OWNER_PHONE` 서버 고정 · 본문 서버 생성 · 하루 50건, `lib/rj-guard.js`)
 - `api/helper-chat.js` — 로디 AI(Anthropic Messages API, `claude-haiku-4-5`). 문답표에 없는 질문만 부른다. 하루 300회(`lib/rj-guard.js`)

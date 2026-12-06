@@ -8,16 +8,23 @@
    Vercel 환경변수: RC_TMAP_KEY */
 const TMAP = (process.env.RC_TMAP_KEY || process.env.TMAP_KEY || '').trim();
 
+/* rj-v13: 출처는 로드잡 3개 주소만(lib/rj-guard.js openGate — 문자·AI 서버와 같은 문지기).
+   그 밖의 사이트·Origin 없는 호출은 403. 카카오톡 인앱도 로드잡 주소로 보냄(12-06 시험).
+   ※ 프로그램이 Origin 을 속이면 지나간다 — 하루 상한은 사장님 결정(12-07)으로 두지 않음. */
+import { openGate } from '../lib/rj-guard.js';
+
+/* rj-v13: 「경로 순서 최적화」(티맵 유료 routeOptimization, 1회 44~77원)는 로드잡 앱이 부르지 않는다
+   (index.html 은 search·route·reverse 만). 코스로드는 자기 서버 cosroad.vercel.app 을 쓴다.
+   사장님 결정(12-07): 코드는 두고 막는다. 다시 쓰려면 true 로. */
+const OPTIMIZE_ON = false;
+
 export default async function handler(req, res) {
-  /* 카카오톡 인앱 브라우저는 origin을 다르게 보내 허용목록 방식이 CORS로 막힌다.
-     쿠키·인증을 안 쓰는 공개 API라 전체 허용(*)이 안전하다. */
-  res.setHeader('Access-Control-Allow-Origin', '*');
-  res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  if (req.method === 'OPTIONS') return res.status(200).end();
-  if (req.method !== 'POST') return res.status(405).json({ ok: false, message: 'POST만 허용' });
+  if (openGate(req, res)) return;
 
   const { action } = req.body || {};
+  if (action === 'optimize' && !OPTIMIZE_ON) {
+    return res.status(400).json({ ok: false, message: '쓰지 않는 기능입니다.' });
+  }
 
   if (!TMAP) {
     return res.status(500).json({ ok: false, message: '서버에 티맵 키(RC_TMAP_KEY)가 없습니다.' });
