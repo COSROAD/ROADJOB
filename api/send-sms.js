@@ -48,6 +48,10 @@ export default async function handler(req, res) {
       return res.status(429).json({ ok: false, message: '오늘 보낼 수 있는 문의 알림 수를 넘었습니다.' });
     }
 
+    /* ⚠ 진단용 (임시) — 알리고 -101(IP 차단) 대조용 실제 발신 IP. 알리고 등록 끝나면 이 두 줄 제거 (CLAUDE.md ④) */
+    const myIp = await fetch('https://api.ipify.org').then(r => r.text()).catch(() => '확인실패');
+    console.error('[send-sms] 발신 IP:', myIp);
+
     const msg = '[로드잡 문의] (' + roleText + (name ? '/' + name : '') + ') ' + type + ' — ' + text
               + (contact ? '\n회신: ' + contact : '');
 
