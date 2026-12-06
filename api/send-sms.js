@@ -8,10 +8,12 @@
 //   4. 알리고 키는 Vercel 환경변수에만 — 요청 본문의 키는 쓰지 않는다(옛 대체 경로 삭제).
 //   5. 로그인은 요구하지 않는다(사장님 결정 11-04: 비로그인 방문자 문의도 받는다) —
 //      받는 번호가 고정이라 악용돼도 사장님 폰에 상한만큼만 간다.
+//   6. 알리고로는 코스로드 중계(lib/rj-relay.js)를 거쳐 나간다 — rj-v9 (알리고 등록 IP = 가비아 중계). 재시도 없음.
 //
-// Vercel 환경변수: ALIGO_KEY, ALIGO_USER_ID, ALIGO_SENDER, RJ_OWNER_PHONE(새로), RC_SA_EMAIL, RC_SA_KEY
+// Vercel 환경변수: ALIGO_KEY, ALIGO_USER_ID, ALIGO_SENDER, RJ_OWNER_PHONE, RC_SA_EMAIL, RC_SA_KEY, RELAY_URL, RELAY_TOKEN
 
 import { openGate, dailyHit, SMS_INQ_PER_DAY } from '../lib/rj-guard.js';
+import { relayReady, relaySms } from '../lib/rj-relay.js';
 
 const TYPES = ['사용법', '개선', '오류'];
 
@@ -39,18 +41,14 @@ export default async function handler(req, res) {
 
     const KEY = process.env.ALIGO_KEY, USERID = process.env.ALIGO_USER_ID, SENDER = process.env.ALIGO_SENDER;
     const TO = String(process.env.RJ_OWNER_PHONE || '').replace(/[^0-9]/g, '');
-    if (!KEY || !USERID || !SENDER || !/^01[0-9]{8,9}$/.test(TO)) {
-      console.error('[send-sms] 서버 설정 누락 (ALIGO_* 또는 RJ_OWNER_PHONE)');
+    if (!KEY || !USERID || !SENDER || !/^01[0-9]{8,9}$/.test(TO) || !relayReady()) {
+      console.error('[send-sms] 서버 설정 누락 (ALIGO_* · RJ_OWNER_PHONE · RELAY_*)');
       return res.status(500).json({ ok: false, message: '서버 설정이 없습니다.' });
     }
 
     if (!(await dailyHit('sms_inq', SMS_INQ_PER_DAY))) {
       return res.status(429).json({ ok: false, message: '오늘 보낼 수 있는 문의 알림 수를 넘었습니다.' });
     }
-
-    /* ⚠ 진단용 (임시) — 알리고 -101(IP 차단) 대조용 실제 발신 IP. 알리고 등록 끝나면 이 두 줄 제거 (CLAUDE.md ④) */
-    const myIp = await fetch('https://api.ipify.org').then(r => r.text()).catch(() => '확인실패');
-    console.error('[send-sms] 발신 IP:', myIp);
 
     const msg = '[로드잡 문의] (' + roleText + (name ? '/' + name : '') + ') ' + type + ' — ' + text
               + (contact ? '\n회신: ' + contact : '');
@@ -64,14 +62,8 @@ export default async function handler(req, res) {
     form.append('msg_type', byteLen(msg) > 90 ? 'LMS' : 'SMS');
     form.append('title', '로드잡 문의');
 
-    const r = await fetch('https://apis.aligo.in/send/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: form.toString()
-    });
-    const d = await r.json();
+    const { data: d } = await relaySms(form, 'send-sms');   // 중계 1회 — 재시도 없음
     const sent = String(d.result_code) === '1';
-    if (!sent) console.error('[send-sms] 알리고 실패', d.result_code, String(d.message || '').slice(0, 100));
     return res.status(200).json({ ok: sent, message: sent ? '보냈습니다.' : '문자 발송 실패' });
   } catch (e) {
     console.error('[send-sms] 서버 오류', e && e.message);

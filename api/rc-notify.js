@@ -7,14 +7,17 @@
 //   3. 문자 내용·받는 사람을 앱이 정할 수 없음.
 //      서버가 서비스 계정(관리자) 권한으로 Firestore 원본을 읽어서 만든다.
 //   4. 같은 알림은 한 번만 발송 (중복·스팸·요금폭탄 차단)
+//   5. 알리고로는 코스로드 중계(lib/rj-relay.js)를 거쳐 나간다 — rj-v9. 재시도 없음.
 //
 //  Vercel 환경변수
 //   ALIGO_KEY, ALIGO_USER_ID, ALIGO_SENDER
+//   RELAY_URL, RELAY_TOKEN  코스로드 알리고 중계(로드잡 손님)
 //   RC_SA_EMAIL  서비스 계정 client_email
 //   RC_SA_KEY    서비스 계정 private_key
 // ═══════════════════════════════════════════════════════════
 
 import crypto from 'crypto';
+import { relayReady, relaySms } from '../lib/rj-relay.js';
 
 const RC_PROJECT = 'roadcrew-1e9cd';
 const RC_WEB_KEY = 'AIzaSyBUed_pgSzq6kmtZ3y5fPexV-7mEGzJSuw';
@@ -191,7 +194,7 @@ export default async function handler(req, res) {
     const KEY = process.env.ALIGO_KEY;
     const USERID = process.env.ALIGO_USER_ID;
     const SENDER = process.env.ALIGO_SENDER;
-    if (!KEY || !USERID || !SENDER) return res.status(500).json({ ok: false, message: '서버에 알리고 설정이 없습니다.' });
+    if (!KEY || !USERID || !SENDER || !relayReady()) return res.status(500).json({ ok: false, message: '서버에 알리고 설정이 없습니다.' });
 
     const vr = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + RC_WEB_KEY, {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ idToken })
@@ -230,12 +233,7 @@ export default async function handler(req, res) {
       oForm.append('msg_type', byteLen(oMsg) > 90 ? 'LMS' : 'SMS');
       oForm.append('title', '로드잡');
 
-      const oR = await fetch('https://apis.aligo.in/send/', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-        body: oForm.toString()
-      });
-      const oD = await oR.json();
+      const { data: oD } = await relaySms(oForm, 'rc-notify order');   // 중계 1회 — 재시도 없음
       const oSent = String(oD.result_code) === '1';
       if (oSent) await fsMark(oPath, oMark).catch(function(){});
 
@@ -285,12 +283,7 @@ export default async function handler(req, res) {
     form.append('msg_type', byteLen(msg) > 90 ? 'LMS' : 'SMS');
     form.append('title', '로드잡');
 
-    const ar = await fetch('https://apis.aligo.in/send/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/x-www-form-urlencoded;charset=UTF-8' },
-      body: form.toString()
-    });
-    const data = await ar.json();
+    const { data } = await relaySms(form, 'rc-notify app');   // 중계 1회 — 재시도 없음
     const sent = String(data.result_code) === '1';
     if (sent) await fsMark(appPath, mark).catch(function(){});
 
