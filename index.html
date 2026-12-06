@@ -273,7 +273,7 @@ document.dispatchEvent(new Event('fbready'));
 <script>
 // ── 앱 버전 자동 갱신 ──
 // 새 버전 배포 시: 아래 APP_VERSION 숫자를 +1, version.json의 version도 같은 숫자로 올림
-const APP_VERSION = 11;
+const APP_VERSION = 12;
 (function checkAppVersion(){
   try{
     fetch('version.json?t=' + Date.now(), {cache:'no-store'})
@@ -975,6 +975,45 @@ function showTerm(k){
   document.getElementById('modal').classList.add('on');
 }
 function closeModal(){ document.getElementById('modal').classList.remove('on'); }
+
+/* ═══ 폰 뒤로가기 (rj-v16) ═══
+   한 파일 앱이라 지금까지 뒤로가기를 누르면 검색창·로디 창이 떠 있어도, 가입 중이어도 앱(사이트)이 통째로 닫혔다(12-07 사장님 실기기).
+   방식: 「뒤로가기 받이」 기록 한 칸을 쌓아 두고(사용자가 처음 누르거나 칠 때), 뒤로가기가 오면 맨 위 한 겹만 닫고 받이를 다시 쌓는다.
+   닫을 것이 없을 때(첫 화면·홈 탭·가입 완료 화면)는 안내만 하고 받이를 쌓지 않는다 → 한 번 더 누르면 정상으로 나간다.
+   순서: ① 아래쪽 시트(#modal — 주소 검색·약관·필터 등) ② 로디 창 ③ 업체: 하위 화면(기사 찾기·지원자)→구인, 다른 탭→홈 / 가입 중→앞 단계, 업체 소개→처음 화면
+         ④ 기사: 다른 탭→홈 / 가입 중→앞 단계 */
+function rjBackArm(){
+  try{ if(history.state && history.state.rjBack) return; history.pushState({rjBack:1}, ''); }catch(e){}
+}
+function rjBackHandle(){
+  var m = document.getElementById('modal');
+  if(m && m.classList.contains('on')){ closeModal(); return true; }
+  var h = document.getElementById('helper-modal');
+  if(h){ h.remove(); return true; }
+  if(ROLE === 'company'){
+    if(mode === 'main'){
+      if(tab === 'find' || tab === 'apps'){ C_goTab('jobs'); return true; }
+      if(tab !== 'home'){ C_goTab('home'); return true; }
+      return false;
+    }
+    if(C_STEPS[C_step] === 'done') return false;
+    if(C_step > 0){ C_prev(); return true; }
+    goHome(); return true;
+  }
+  if(isMain()){
+    if(mainTab !== 'home'){ mainTab = 'home'; renderMain(); window.scrollTo(0,0); return true; }
+    return false;
+  }
+  if(STEPS[step] === 'done') return false;
+  if(step > 0){ prev(); return true; }
+  return false;
+}
+window.addEventListener('popstate', function(){
+  if(rjBackHandle()){ rjBackArm(); return; }
+  toast('뒤로 버튼을 한 번 더 누르면 나갑니다.');
+});
+document.addEventListener('pointerdown', rjBackArm, true);
+document.addEventListener('keydown', rjBackArm, true);
 
 document.addEventListener('fbready', boot);
 setTimeout(function(){ if(!document.getElementById('view').innerHTML) boot(); }, 1400);
@@ -3376,7 +3415,8 @@ var Q = { from:null, to:null, vehicle:'', item:'', note:'' };
 var C_QVEH = { '자전거':'🚲','오토바이':'🛵','승용차':'🚗','다마스':'🚐','라보':'🛻' };
 function recalc(){
   fareQ = 0;
-  if(!Q.from || !Q.to){ distKmQ = 0; return; }
+  /* rj-v16: 한쪽만 정해졌을 때도 화면을 다시 그린다 — 전에는 그냥 돌아가서, 출발지를 골라도 도착지를 넣어야 보였다(12-07 사장님 실기기) */
+  if(!Q.from || !Q.to){ distKmQ = 0; C_renderMain(); return; }
   if(calcing) return;
   calcing = true;
   C_renderMain();
