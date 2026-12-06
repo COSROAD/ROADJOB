@@ -272,7 +272,7 @@ document.dispatchEvent(new Event('fbready'));
 <script>
 // ── 앱 버전 자동 갱신 ──
 // 새 버전 배포 시: 아래 APP_VERSION 숫자를 +1, version.json의 version도 같은 숫자로 올림
-const APP_VERSION = 9;
+const APP_VERSION = 10;
 (function checkAppVersion(){
   try{
     fetch('version.json?t=' + Date.now(), {cache:'no-store'})
@@ -2685,6 +2685,14 @@ var BIZTYPE = ['개인','학원·유치원','복지·요양센터','물류·유�
 
 var C_STEPS = ['intro','phone','code','agree','c1','done'];
 var C_step = 0, C_busy = false, C_confirmResult = null, C_recaptcha = null;
+/* rj-v14: 업체 가입 단계 넘기기 — 7-16 통합(042410f) 때 go·next·prev·chk·setBusy 를 「글자가 같다」 며 기사 것 한 벌만 남겼는데,
+   기사 것은 step·STEPS·render·valid·busy(기사 변수)를 본다. 그래서 「업체로 시작하기」 를 누르면 기사 가입이 진행됐다(12-07 사장님 실기기).
+   업체 쪽은 아래 C_ 판만 쓴다. */
+function C_go(i){ C_step=i; C_render(); window.scrollTo(0,0); }
+function C_next(){ if(C_step<C_STEPS.length-1) C_go(C_step+1); }
+function C_prev(){ if(C_step>0) C_go(C_step-1); }
+function C_chk(){ var b=document.getElementById('nx'); if(b) b.disabled=!C_valid()||C_busy; C_save(); }
+function C_setBusy(v,label){ C_busy=v; var b=document.getElementById('nx'); if(b){ b.disabled=v||!C_valid(); if(label) b.textContent=label; } }
 var mode = 'signup', tab = 'home';
 var myJobs = [], apps = [], drivers = [], C_curJob = null, curApp = null;
 
@@ -2701,7 +2709,7 @@ function C_render(){
   if(s==='intro'||s==='done'){ top.innerHTML=''; }
   else {
     var T={phone:'휴대폰 인증',code:'인증번호 입력',agree:'약관 동의',c1:'업체 정보'};
-    top.innerHTML='<div class="top"><button class="back" onclick="prev()">‹</button><h1>'+T[s]+'</h1>'
+    top.innerHTML='<div class="top"><button class="back" onclick="C_prev()">‹</button><h1>'+T[s]+'</h1>'
       +'<button class="back" style="font-size:19px;" onclick="goHome()" title="처음 화면으로">🏠</button></div>';
   }
   document.getElementById('progbar').style.width=(C_step/(C_STEPS.length-1)*100)+'%';
@@ -2728,14 +2736,14 @@ phone:function(){ return C_demoBar()
   +'<h2 class="C_step-title">휴대폰 번호를<br>입력해 주세요</h2>'
   +'<p class="C_step-desc">담당자 본인 확인에 사용됩니다.</p>'
   +'<div class="field"><label class="lb">휴대폰 번호 <span class="req">*</span></label>'
-  +'<input type="tel" inputmode="numeric" placeholder="01012345678" value="'+C.phone+'" oninput="C.phone=this.value.replace(/[^0-9]/g,\'\');this.value=C.phone;chk()">'
+  +'<input type="tel" inputmode="numeric" placeholder="01012345678" value="'+C.phone+'" oninput="C.phone=this.value.replace(/[^0-9]/g,\'\');this.value=C.phone;C_chk()">'
   +'<div class="hint">숫자만 입력하세요 (- 없이)</div></div>'
   +'<div class="recap-note">이 서비스는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">개인정보처리방침</a>과 <a href="https://policies.google.com/terms" target="_blank" rel="noopener">약관</a>이 적용됩니다.</div>'; },
 code:function(){ return C_demoBar()
   +'<h2 class="C_step-title">인증번호를<br>입력해 주세요</h2>'
   +'<p class="C_step-desc">'+fmtPhone(C.phone)+' 로 발송했습니다.</p>'
   +'<div class="field"><label class="lb">인증번호 6자리 <span class="req">*</span></label>'
-  +'<input type="tel" id="f-code" inputmode="numeric" maxlength="6" placeholder="000000" oninput="chk()"></div>'; },
+  +'<input type="tel" id="f-code" inputmode="numeric" maxlength="6" placeholder="000000" oninput="C_chk()"></div>'; },
 agree:function(){ return ''
   +'<h2 class="C_step-title">약관에 동의해 주세요</h2>'
   +'<p class="C_step-desc">서비스 이용을 위해 필요합니다.</p>'
@@ -2745,9 +2753,9 @@ agree:function(){ return ''
 c1:function(){ return ''
   +'<h2 class="C_step-title">업체 정보</h2><p class="C_step-desc">공고에 표시될 정보입니다.</p>'
   +'<div class="field"><label class="lb">업체명 <span class="req">*</span></label>'
-  +'<input type="text" placeholder="예) 으뜸태권도" value="'+esc(C.company)+'" oninput="C.company=this.value;chk()"></div>'
+  +'<input type="text" placeholder="예) 으뜸태권도" value="'+esc(C.company)+'" oninput="C.company=this.value;C_chk()"></div>'
   +'<div class="field"><label class="lb">담당자 이름 <span class="req">*</span></label>'
-  +'<input type="text" placeholder="홍길동" value="'+esc(C.manager)+'" oninput="C.manager=this.value;chk()"></div>'
+  +'<input type="text" placeholder="홍길동" value="'+esc(C.manager)+'" oninput="C.manager=this.value;C_chk()"></div>'
   +'<div class="field"><label class="lb">업종 <span class="req">*</span></label><div class="opts col2">'
   + BIZTYPE.map(function(v){return '<div class="opt '+(C.bizType===v?'on':'')+'" onclick="C.bizType=\''+v+'\';C_save();C_render()">'+v+'</div>';}).join('')
   +'</div></div>'
@@ -2766,10 +2774,10 @@ done:function(){ return ''
   + row('업종',esc(C.bizType))+row('지역',esc(C.area))+row('연락처',fmtPhone(C.phone))+'</div>'; }
 };
 var C_FOOT = {
-intro:function(){ return '<button class="btn btn-main" onclick="next()">업체로 시작하기</button>'; },
+intro:function(){ return '<button class="btn btn-main" onclick="C_next()">업체로 시작하기</button>'; },
 phone:function(){ return '<button class="btn btn-main" id="nx" onclick="C_sendCode()" '+(C_valid()?'':'disabled')+'>인증번호 받기</button>'; },
 code: function(){ return '<button class="btn btn-main" id="nx" onclick="C_verifyCode()" '+(C_valid()?'':'disabled')+'>확인</button>'; },
-agree:function(){ return '<button class="btn btn-main" id="nx" onclick="next()" '+(C_valid()?'':'disabled')+'>동의하고 계속</button>'; },
+agree:function(){ return '<button class="btn btn-main" id="nx" onclick="C_next()" '+(C_valid()?'':'disabled')+'>동의하고 계속</button>'; },
 c1:   function(){ return '<button class="btn btn-main" id="nx" onclick="C_finish()" '+(C_valid()?'':'disabled')+'>가입 완료</button>'; },
 done: function(){ return '<button class="btn btn-main" onclick="C_enterMain()">공고 올리러 가기</button>'; }
 };
@@ -2803,35 +2811,35 @@ function C_makeRecaptcha(){
 }
 function C_sendCode(){
   if(!C_valid()||C_busy) return; C_save();
-  if(!live()){ next(); return; }
-  setBusy(true,'발송 중...');
+  if(!live()){ C_next(); return; }
+  C_setBusy(true,'발송 중...');
   try{
     var v=C_makeRecaptcha();
     window._fb.signInWithPhoneNumber(window._auth, '+82'+C.phone.replace(/^0/,''), v)
-      .then(function(r){ C_confirmResult=r; setBusy(false,'인증번호 받기'); next(); })
-      .catch(function(e){ setBusy(false,'인증번호 받기'); var _c=(e&&e.code)||(e&&e.message)||'';alert('문자 발송에 실패했습니다.\n\n사유 코드: '+_c+'\n\n이 코드를 클로드에게 알려주세요.');toast('발송 실패: '+_c); try{v.clear();}catch(_){} C_recaptcha=null; });
-  }catch(e){ setBusy(false,'인증번호 받기'); alert('문자 요청 중 오류\n\n'+(e&&e.message||e)+'\n\n이 내용을 클로드에게 알려주세요.'); C_recaptcha=null; }
+      .then(function(r){ C_confirmResult=r; C_setBusy(false,'인증번호 받기'); C_next(); })
+      .catch(function(e){ C_setBusy(false,'인증번호 받기'); var _c=(e&&e.code)||(e&&e.message)||'';alert('문자 발송에 실패했습니다.\n\n사유 코드: '+_c+'\n\n이 코드를 클로드에게 알려주세요.');toast('발송 실패: '+_c); try{v.clear();}catch(_){} C_recaptcha=null; });
+  }catch(e){ C_setBusy(false,'인증번호 받기'); alert('문자 요청 중 오류\n\n'+(e&&e.message||e)+'\n\n이 내용을 클로드에게 알려주세요.'); C_recaptcha=null; }
 }
 function C_verifyCode(){
   if(!C_valid()||C_busy) return;
-  if(!live()){ next(); return; }
-  setBusy(true,'확인 중...');
+  if(!live()){ C_next(); return; }
+  C_setBusy(true,'확인 중...');
   C_confirmResult.confirm(document.getElementById('f-code').value)
-    .then(function(){ setBusy(false,'확인'); next(); })
-    .catch(function(){ setBusy(false,'확인'); toast('인증번호가 올바르지 않습니다.'); });
+    .then(function(){ C_setBusy(false,'확인'); C_next(); })
+    .catch(function(){ C_setBusy(false,'확인'); toast('인증번호가 올바르지 않습니다.'); });
 }
 function C_finish(){
   C_save();
-  if(!live()){ next(); return; }
+  if(!live()){ C_next(); return; }
   var u=window._auth.currentUser;
   if(!u){ toast('인증 정보가 없습니다. 다시 시도해 주세요.'); return; }
-  setBusy(true,'저장 중...');
+  C_setBusy(true,'저장 중...');
   var fb=window._fb;
   fb.setDoc(fb.doc(window._db, col('companies'),u.uid), {
     uid:u.uid, phone:C.phone, company:C.company, manager:C.manager,
     bizType:C.bizType, area:C.area, agreePrivacy:C.agree1, createdAt: fb.serverTimestamp()
-  }).then(function(){ setBusy(false); next(); })
-    .catch(function(e){ setBusy(false,'가입 완료'); toast('저장 실패: '+(e.code||e.message)); });
+  }).then(function(){ C_setBusy(false); C_next(); })
+    .catch(function(e){ C_setBusy(false,'가입 완료'); toast('저장 실패: '+(e.code||e.message)); });
 }
 
 /* ═══════════ 업체 메인 ═══════════ */
