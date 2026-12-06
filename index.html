@@ -231,6 +231,7 @@ textarea{min-height:90px;resize:vertical;}
   <div class="foot" id="foot"></div>
 </div>
 <div id="recaptcha"></div>
+<div id="C_recaptcha"></div><!-- rj-v15: 업체 가입 reCAPTCHA 자리. 7-16 통합 때 변수 이름(recaptcha→C_recaptcha)을 바꾸며 문자열 id 까지 바뀌었는데 이 자리가 없어 업체 인증번호 받기가 auth/argument-error -->
 <div class="toast" id="toast"></div>
 <div class="modal" id="modal" onclick="if(event.target===this)closeModal()">
   <div class="sheet">
@@ -272,7 +273,7 @@ document.dispatchEvent(new Event('fbready'));
 <script>
 // ── 앱 버전 자동 갱신 ──
 // 새 버전 배포 시: 아래 APP_VERSION 숫자를 +1, version.json의 version도 같은 숫자로 올림
-const APP_VERSION = 10;
+const APP_VERSION = 11;
 (function checkAppVersion(){
   try{
     fetch('version.json?t=' + Date.now(), {cache:'no-store'})
@@ -2733,25 +2734,25 @@ intro:function(){ return ''
   +'<div style="margin-top:26px;"><a href="javascript:switchRole()" style="font-size:13.5px;color:var(--ink-soft);">← 기사이신가요? 처음 화면으로</a></div>'
   +'</div>'; },
 phone:function(){ return C_demoBar()
-  +'<h2 class="C_step-title">휴대폰 번호를<br>입력해 주세요</h2>'
-  +'<p class="C_step-desc">담당자 본인 확인에 사용됩니다.</p>'
+  +'<h2 class="step-title">휴대폰 번호를<br>입력해 주세요</h2>'
+  +'<p class="step-desc">담당자 본인 확인에 사용됩니다.</p>'
   +'<div class="field"><label class="lb">휴대폰 번호 <span class="req">*</span></label>'
   +'<input type="tel" inputmode="numeric" placeholder="01012345678" value="'+C.phone+'" oninput="C.phone=this.value.replace(/[^0-9]/g,\'\');this.value=C.phone;C_chk()">'
   +'<div class="hint">숫자만 입력하세요 (- 없이)</div></div>'
   +'<div class="recap-note">이 서비스는 reCAPTCHA로 보호되며 Google <a href="https://policies.google.com/privacy" target="_blank" rel="noopener">개인정보처리방침</a>과 <a href="https://policies.google.com/terms" target="_blank" rel="noopener">약관</a>이 적용됩니다.</div>'; },
 code:function(){ return C_demoBar()
-  +'<h2 class="C_step-title">인증번호를<br>입력해 주세요</h2>'
-  +'<p class="C_step-desc">'+fmtPhone(C.phone)+' 로 발송했습니다.</p>'
+  +'<h2 class="step-title">인증번호를<br>입력해 주세요</h2>'
+  +'<p class="step-desc">'+fmtPhone(C.phone)+' 로 발송했습니다.</p>'
   +'<div class="field"><label class="lb">인증번호 6자리 <span class="req">*</span></label>'
   +'<input type="tel" id="f-code" inputmode="numeric" maxlength="6" placeholder="000000" oninput="C_chk()"></div>'; },
 agree:function(){ return ''
-  +'<h2 class="C_step-title">약관에 동의해 주세요</h2>'
-  +'<p class="C_step-desc">서비스 이용을 위해 필요합니다.</p>'
+  +'<h2 class="step-title">약관에 동의해 주세요</h2>'
+  +'<p class="step-desc">서비스 이용을 위해 필요합니다.</p>'
   +'<div class="agree" onclick="C.agree1=!C.agree1;C_save();C_render()"><span class="chk '+(C.agree1?'on':'')+'">✓</span>'
   +'<span class="tx"><span class="tag-req">[필수]</span> 개인정보 수집·이용 동의'
   +'<br><button class="viewmore" onclick="event.stopPropagation();C_showTerm()">전문 보기</button></span></div>'; },
 c1:function(){ return ''
-  +'<h2 class="C_step-title">업체 정보</h2><p class="C_step-desc">공고에 표시될 정보입니다.</p>'
+  +'<h2 class="step-title">업체 정보</h2><p class="step-desc">공고에 표시될 정보입니다.</p>'
   +'<div class="field"><label class="lb">업체명 <span class="req">*</span></label>'
   +'<input type="text" placeholder="예) 으뜸태권도" value="'+esc(C.company)+'" oninput="C.company=this.value;C_chk()"></div>'
   +'<div class="field"><label class="lb">담당자 이름 <span class="req">*</span></label>'
@@ -2768,8 +2769,8 @@ c1:function(){ return ''
   +'</div>'; },
 done:function(){ return ''
   +'<div class="done"><div class="mark">✓</div>'
-  +'<h2 class="C_step-title" style="text-align:center;">가입 완료!</h2>'
-  +'<p class="C_step-desc" style="text-align:center;">이제 채용 공고를 올려보세요.</p></div>'
+  +'<h2 class="step-title" style="text-align:center;">가입 완료!</h2>'
+  +'<p class="step-desc" style="text-align:center;">이제 채용 공고를 올려보세요.</p></div>'
   +'<div class="card">'+row('업체명',esc(C.company))+row('담당자',esc(C.manager))
   + row('업종',esc(C.bizType))+row('지역',esc(C.area))+row('연락처',fmtPhone(C.phone))+'</div>'; }
 };
