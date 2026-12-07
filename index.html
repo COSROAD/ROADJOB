@@ -273,7 +273,7 @@ document.dispatchEvent(new Event('fbready'));
 <script>
 // ── 앱 버전 자동 갱신 ──
 // 새 버전 배포 시: 아래 APP_VERSION 숫자를 +1, version.json의 version도 같은 숫자로 올림
-const APP_VERSION = 12;
+const APP_VERSION = 13;
 (function checkAppVersion(){
   try{
     fetch('version.json?t=' + Date.now(), {cache:'no-store'})
@@ -820,6 +820,7 @@ function finish(){
   setBusy(true,'저장 중...');
   var fb = window._fb;
 
+  var firstJoin = !joined;               // rj-v17: 가입 때 위치 동의 기록용
   var profile = {
     uid:u.uid, phone:D.phone, name:D.name, areas:D.areas,
     license:D.license, vehicles:D.vehicles, career:D.career,
@@ -857,6 +858,7 @@ function finish(){
       D.licenseImg = null;                 // 올렸으니 이 기기에서는 즉시 버린다
       D.licenseVerify = profile.licenseVerify;
       joined = true;
+      if(firstJoin && D.agreeGeo) rjGeo({ act:'consent', role:'driver', on:true });
       save(); setBusy(false); next();
     })
     .catch(function(e){
@@ -957,6 +959,7 @@ var TERMS = {
  p4:{t:'위치정보 이용 동의 [선택]', b:'<b>수집 항목</b><br>단말기의 현재 위치(GPS 좌표)<br><br>'
    +'<b>이용 목적</b><br>퀵 일감을 <b>가까운 순서로 정렬</b>하여 보여드리기 위한 용도로만 사용합니다.<br><br>'
    +'<b>보유·이용 기간</b><br><b>저장하지 않습니다.</b> 화면을 정렬한 즉시 폐기하며, 위치 좌표를 서버나 기기에 보관하지 않습니다.<br><br>'
+   +'<b>이용사실 기록</b><br>위치정보법에 따라 위치를 이용한 사실(좌표 없이 — 이용 시각(초 단위)·기기 종류·서비스)을 서버에 남기고 <b>6개월 보관 뒤 삭제</b>합니다. 동의·철회 시각도 기록합니다.<br><br>'
    +'<b>제3자 제공</b><br>제공하지 않습니다. 실시간 위치가 고객에게 공유되지 않습니다.<br><br>'
    +'<b>동의 거부</b><br>거부하셔도 <b>모든 기능을 그대로 이용</b>하실 수 있습니다. 일감이 등록순으로 표시될 뿐입니다.<br><br>'
    +'동의는 <b>언제든지 철회</b>할 수 있습니다. (내 정보 화면에서 변경)'},
@@ -1682,8 +1685,9 @@ function geoBar(){
   return '<button class="btn btn-ghost" style="padding:11px;font-size:13.5px;margin-bottom:12px;" onclick="findMe()">📍 내 위치로 가까운 일감 찾기</button>';
 }
 function askGeoDriver(){
-  if(!confirm('가까운 일감을 먼저 보여드리려면 위치정보 이용에 동의해야 합니다.\n\n· 일감을 가까운 순으로 정렬하는 용도로만 사용합니다\n· 위치는 저장하지 않습니다\n· 언제든 철회할 수 있습니다\n\n동의하시겠습니까?')) return;
+  if(!confirm('가까운 일감을 먼저 보여드리려면 위치정보 이용에 동의해야 합니다.\n\n· 일감을 가까운 순으로 정렬하는 용도로만 사용합니다\n· 위치(좌표)는 저장하지 않습니다\n· 이용 기록(좌표 없이 — 이용 시각·기기 종류)은 6개월 보관 뒤 지웁니다\n· 언제든 철회할 수 있습니다\n\n동의하시겠습니까?')) return;
   D.agreeGeo = true; save();
+  rjGeo({ act:'consent', role:'driver', on:true });
   var u = window._auth && window._auth.currentUser;
   if(u && live()){
     var fb=window._fb;
@@ -1701,6 +1705,7 @@ function findMe(){
   navigator.geolocation.getCurrentPosition(function(pos){
     geoBusy = false;
     myPos = { lat: pos.coords.latitude, lon: pos.coords.longitude };   // 메모리에만
+    rjGeo({ act:'recv', svc:'near' });                                   // 확인자료(좌표 없이)
     sortQuick();
     renderMain();
     toast('📍 가까운 일감부터 보여드립니다.');
@@ -1867,6 +1872,7 @@ function acceptOrder(i){
     })
     .then(function(){
       toast('✅ 일감을 수락했습니다!');
+      rjGeo({ act:'provide', orderId:o.id });
       notifySMS(o.id, 'order_accepted').then(function(j){
         if(j && !j.ok && !j.skipped) toast('수락은 됐지만 고객 알림 문자는 못 보냈습니다.');
       });
@@ -2014,6 +2020,7 @@ function toggleGeo(){
   var next = !(D.agreeGeo===true);
   D.agreeGeo = next; save();
   if(!next) myPos = null;
+  rjGeo({ act:'consent', role:'driver', on:next });
   var u = window._auth && window._auth.currentUser;
   if(u && live()){
     var fb=window._fb;
@@ -2137,6 +2144,20 @@ function applyJob(){
 }
 
 /* ── 알림 문자 (서버가 발송. 앱에는 알리고 키 없음) ── */
+/* rj-v17: 위치 기록 — 서버(api/rj-geo)가 확인자료·동의 이력·주문 출발지 출처를 남긴다.
+   좌표는 보내지 않는다. 결과를 기다리지 않는다(실패해도 앱 동작은 그대로). */
+function rjGeo(body){
+  var u = window._auth && window._auth.currentUser;
+  if(!u || !live()) return;
+  u.getIdToken()
+    .then(function(t){
+      body.idToken = t; body.test = RJ_TEST;
+      return fetch('https://roadjob.vercel.app/api/rj-geo', {
+        method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)
+      });
+    })
+    .catch(function(e){ console.warn('위치 기록 실패', e); });
+}
 function notifySMS(appId, kind){
   var u = window._auth && window._auth.currentUser;
   if(!u || !appId) return Promise.resolve({ok:false});
@@ -2359,7 +2380,7 @@ var HELP_QA = [
  a:'· 로그아웃: 아래 「내정보」 칸 밑의 「로그아웃」\n· 역할 바꾸기: 로그아웃하면 첫 화면(기사/업체 선택)으로 돌아갑니다\n· 가입 화면 위쪽 🏠 를 눌러도 첫 화면으로 갈 수 있어요'},
 /* '안전'은 키워드로 쓰지 않는다 — 기사 문답의 '안전모'에 먹혀 엉뚱한 답이 나갔다 */
 {role:'all', keys:['개인정보','파기','보관','보안','탈퇴'], t:'개인정보 · 회원 탈퇴',
- a:'· 면허증 사진은 진위 확인 용도로만 쓰고 확인 즉시 파기합니다\n· 위치는 저장하지 않습니다\n· 탈퇴는 「내정보」 맨 아래 「회원 탈퇴」\n· 탈퇴하면 프로필과 지원 내역이 모두 지워지고 되돌릴 수 없어, 확인을 두 번 여쭤봅니다'},
+ a:'· 면허증 사진은 진위 확인 용도로만 쓰고 확인 즉시 파기합니다\n· 기사님 위치(좌표)는 저장하지 않습니다. 업체가 「내 위치」 출발지로 퀵을 주문하면 그 출발지 위치는 주문에 저장되고, 완료 6개월 뒤 지웁니다\n· 위치 이용 기록(좌표 없이 — 시각·기기 종류)은 6개월 보관 뒤 지웁니다\n· 탈퇴는 「내정보」 맨 아래 「회원 탈퇴」\n· 탈퇴하면 프로필과 지원 내역이 모두 지워지고 되돌릴 수 없어, 확인을 두 번 여쭤봅니다'},
 {role:'all', keys:['글씨','작게','화면이상','새로고침','오류'], t:'화면이 이상할 때',
  a:'· 글씨가 너무 작으면: 크롬 ⋮ → 「데스크톱 사이트」 체크를 해제하고 새로고침\n· 화면이 옛날 그대로면: 새로고침 한 번이면 최신으로 바뀝니다\n· 그래도 이상하면 아래 「✉ 문의 보내기」로 알려주세요'},
 {role:'all', keys:['테스트','시험','연습'], t:'테스트 버전',
@@ -2789,7 +2810,10 @@ agree:function(){ return ''
   +'<p class="step-desc">서비스 이용을 위해 필요합니다.</p>'
   +'<div class="agree" onclick="C.agree1=!C.agree1;C_save();C_render()"><span class="chk '+(C.agree1?'on':'')+'">✓</span>'
   +'<span class="tx"><span class="tag-req">[필수]</span> 개인정보 수집·이용 동의'
-  +'<br><button class="viewmore" onclick="event.stopPropagation();C_showTerm()">전문 보기</button></span></div>'; },
+  +'<br><button class="viewmore" onclick="event.stopPropagation();C_showTerm()">전문 보기</button></span></div>'
+  +'<div class="agree" onclick="C.agreeGeo=!C.agreeGeo;C_save();C_render()"><span class="chk '+(C.agreeGeo?'on':'')+'">✓</span>'
+  +'<span class="tx"><span class="tag-opt">[선택]</span> 위치정보 이용 동의 (퀵 출발지 「내 위치」)'
+  +'<br><button class="viewmore" onclick="event.stopPropagation();C_showGeoTerm()">전문 보기</button></span></div>'; },
 c1:function(){ return ''
   +'<h2 class="step-title">업체 정보</h2><p class="step-desc">공고에 표시될 정보입니다.</p>'
   +'<div class="field"><label class="lb">업체명 <span class="req">*</span></label>'
@@ -2840,6 +2864,18 @@ function C_showTerm(){
    +'<b>수집·이용 목적</b><br>회원 식별, 채용 공고 게시 및 지원자 연결<br><br><b>보유 기간</b><br>회원 탈퇴 시까지';
   document.getElementById('modal').classList.add('on');
 }
+/* rj-v17: 업체 위치정보 이용 동의 전문 — 실제 동작 그대로(12-08 위치신고 맞춤) */
+function C_showGeoTerm(){
+  document.getElementById('mTitle').textContent='위치정보 이용 동의 [선택]';
+  document.getElementById('mBody').innerHTML='<b>수집 항목</b><br>단말기의 현재 위치(GPS 좌표) — 퀵발송의 「📍 내 위치로 설정」을 누를 때 한 번<br><br>'
+   +'<b>이용 목적</b><br>퀵 출발지 주소를 자동으로 채우기<br><br>'
+   +'<b>처리 방법</b><br>좌표를 주소로 바꾸는 데 티맵(TMAP) 주소 변환 서비스를 이용합니다.<br><br>'
+   +'<b>저장·제공</b><br>「내 위치」로 정한 출발지로 <b>퀵을 주문하면</b> 출발지 위치가 주문에 저장되어, 기사님 앱의 거리 표시와 <b>주문을 수락한 기사님의 길안내</b>에 쓰입니다. 주문하지 않으면 저장하지 않습니다.<br><br>'
+   +'<b>보유 기간</b><br>주문의 출발지·도착지 좌표는 주문 완료(취소) <b>6개월 뒤 삭제</b>합니다(주소는 남음). 위치 이용·제공 사실 기록(좌표 없이 — 이용 시각(초 단위)·기기 종류·제공받은 기사)은 <b>6개월 보관 뒤 삭제</b>합니다. 동의·철회 시각도 기록합니다.<br><br>'
+   +'<b>동의 거부</b><br>거부하셔도 주소를 직접 검색해 모든 기능을 이용하실 수 있습니다.<br><br>'
+   +'동의는 <b>언제든지 철회</b>할 수 있습니다. (내 정보 → 📍 위치정보 이용)';
+  document.getElementById('modal').classList.add('on');
+}
 /* ── 인증 ── */
 function C_makeRecaptcha(){
   try{ if(C_recaptcha) C_recaptcha.clear(); }catch(e){}
@@ -2878,7 +2914,10 @@ function C_finish(){
   fb.setDoc(fb.doc(window._db, col('companies'),u.uid), {
     uid:u.uid, phone:C.phone, company:C.company, manager:C.manager,
     bizType:C.bizType, area:C.area, agreePrivacy:C.agree1, createdAt: fb.serverTimestamp()
-  }).then(function(){ C_setBusy(false); C_next(); })
+  }).then(function(){
+      if(C.agreeGeo) rjGeo({ act:'consent', role:'company', on:true });
+      C_setBusy(false); C_next();
+    })
     .catch(function(e){ C_setBusy(false,'가입 완료'); toast('저장 실패: '+(e.code||e.message)); });
 }
 
@@ -3286,7 +3325,7 @@ function geoBoxC(){
     +'<div style="flex:1;">'
     +'<div style="font-size:14.5px;font-weight:800;">📍 위치정보 이용 <span class="tag-opt">[선택]</span></div>'
     +'<div style="font-size:12.5px;color:var(--ink-soft);margin-top:4px;line-height:1.5;">'
-    +(on ? '「내 위치」 버튼으로 출발지를 채웁니다.<br>위치는 <b>저장하지 않습니다.</b>' : '지금은 <b>사용하지 않음</b>. 주소를 직접 검색합니다.')
+    +(on ? '「내 위치」 버튼으로 출발지를 채웁니다.<br>그 출발지로 주문하면 위치가 주문에 저장됩니다(6개월 뒤 삭제). <button class="viewmore" onclick="C_showGeoTerm()">전문 보기</button>' : '지금은 <b>사용하지 않음</b>. 주소를 직접 검색합니다.')
     +'</div></div>'
     +'<div onclick="toggleGeoC()" style="flex:none;width:52px;height:30px;border-radius:20px;cursor:pointer;transition:.2s;'
     +'background:'+(on?'#12B76A':'#C4CBD6')+';position:relative;">'
@@ -3295,6 +3334,7 @@ function geoBoxC(){
 }
 function toggleGeoC(){
   C.agreeGeo = !C.agreeGeo; C_save(); C_renderMain();
+  rjGeo({ act:'consent', role:'company', on:C.agreeGeo });
   toast(C.agreeGeo ? '✅ 위치정보 이용에 동의했습니다.' : '위치정보 이용을 껐습니다.');
 }
 
@@ -3342,8 +3382,9 @@ function C_landingView(){
 /* ═══════════════ 📦 퀵 보내기 ═══════════════ */
 var C_geoBusy = false;
 function askGeo(){
-  if(!confirm('「내 위치」를 쓰려면 위치정보 이용에 동의해야 합니다.\n\n· 출발지 주소를 채우는 용도로만 사용합니다\n· 위치는 저장하지 않습니다\n· 언제든 철회할 수 있습니다\n\n동의하시겠습니까?')) return;
+  if(!confirm('「내 위치」를 쓰려면 위치정보 이용에 동의해야 합니다.\n\n· 출발지 주소를 채우는 데 씁니다(주소 변환에 티맵 TMAP 이용)\n· 그 출발지로 주문하면 위치가 주문에 저장되어 기사님 거리 표시·배차 기사님 길안내에 쓰입니다\n· 주문 좌표는 완료 6개월 뒤 삭제(주소는 남음), 이용 기록(좌표 없이 — 이용 시각·기기 종류)은 6개월 보관 뒤 지웁니다\n· 언제든 철회할 수 있습니다(내정보)\n\n동의하시겠습니까?')) return;
   C.agreeGeo = true; C_save(); C_renderMain();
+  rjGeo({ act:'consent', role:'company', on:true });
   toast('✅ 동의했습니다. 「내 위치」를 쓸 수 있습니다.');
 }
 function useMyLocation(){
@@ -3355,6 +3396,7 @@ function useMyLocation(){
   toast('위치를 확인하는 중입니다...');
   navigator.geolocation.getCurrentPosition(function(pos){
     var lat = pos.coords.latitude, lon = pos.coords.longitude;
+    rjGeo({ act:'recv', svc:'pickup' });                                 // 확인자료(좌표 없이)
     fetch('https://roadjob.vercel.app/api/rc-quick', {
       method:'POST', headers:{'Content-Type':'application/json'},
       body: JSON.stringify({ action:'reverse', lat:lat, lon:lon })
@@ -3364,7 +3406,7 @@ function useMyLocation(){
       C_geoBusy = false;
       if(!j || !j.ok){ toast((j&&j.message)||'주소를 찾지 못했습니다. 직접 검색해 주세요.'); return; }
       var keep = (Q.from && Q.from.detail) || '';
-      Q.from = { name:j.name, addr:j.addr, lat:j.lat, lon:j.lon, detail:keep };
+      Q.from = { name:j.name, addr:j.addr, lat:j.lat, lon:j.lon, detail:keep, src:'myloc' };   // rj-v17: 출처 = 내 위치
       C_save(); recalc();
       toast('📍 내 위치로 설정했습니다.');
     })
@@ -3459,6 +3501,7 @@ function submitQuick(){
   var u = window._auth.currentUser; if(!u) return;
   var fb = window._fb;
   toast('주문 중입니다...');
+  var fromMy = (Q.from.src === 'myloc');   // rj-v17: 주문 문서에는 앱이 새 칸을 쓰지 않는다 — 서버(api/rj-geo src)가 표시
   fb.addDoc(fb.collection(window._db, col('orders')), {
     customerId: u.uid,
     customerName: C.company || C.manager,
@@ -3474,7 +3517,8 @@ function submitQuick(){
     status: 'open',
     createdAt: fb.serverTimestamp()
   })
-  .then(function(){
+  .then(function(ref){
+    if(fromMy && ref && ref.id) rjGeo({ act:'src', orderId:ref.id });
     toast('✅ 퀵을 접수했습니다! 기사님이 수락하면 문자로 알려드립니다.');
     Q = { from:null, to:null, vehicle:'', item:'', note:'' };
     distKmQ = 0; fareQ = 0;

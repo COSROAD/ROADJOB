@@ -109,14 +109,17 @@ Vercel 에서 `apis.aligo.in` 을 직접 부르면 Vercel IP 가 무엇이든 `-
   - ★ **Anthropic API 크레딧에 의존한다.** `ANTHROPIC_API_KEY` 가 만들어진 **조직(Organization)의 Console 크레딧**이 0 이면 모든 AI 답변이 실패한다(응답 400 `credit balance is too low`). 08-17 연결 뒤 12-06 까지 이 상태였는데 실패가 가려져 아무도 몰랐다.
   - 크레딧은 **조직마다 따로**이고, claude.ai 요금제의 사용 크레딧과도 **별개**다. 키를 바꾸거나 충전할 때 「그 키의 조직」 인지 확인한다. Console Billing 의 자동 충전(auto-reload)을 켜 두기를 권한다.
   - rj-v10: 오류 종류(kind: credit·auth·rate·overloaded·no_key·bad_response·empty·network)를 로그에 남기고, **하루 첫 오류 때 사장님 폰에 문자 1통**(`rj_guard` `ai_err_<한국날짜>` 로 셈), 화면은 「지금은 AI 답변을 잠시 쓸 수 없어요」 로 「문답 없음」 과 구분한다. 성공은 로그 `[helper-chat] AI 답변 ok` 한 줄.
-- `index.html`이 부르는 주소 6곳: `https://roadjob.vercel.app/api/rc-quick` ×3, `.../api/rc-notify` ×1, `.../api/send-sms` ×1, `.../api/helper-chat` ×1
+- `api/rj-geo.js` — rj-v17 위치 기록(로그인 토큰 확인 · openGate): `recv`(위치 받음) · `consent`(동의 켬·끔) · `src`(「내 위치」 출발지 주문 표시) · `provide`(배차 기사에게 제공). **좌표는 받지도 남기지도 않는다.** 공용 코드 `lib/rj-geolog.js`.
+- `api/rj-geo-purge.js` — rj-v17 Vercel 예약 작업(`vercel.json` crons, 매일 18:00 UTC = 03:00 KST). 확인자료 183일 뒤 삭제 · 주문 좌표(fromLat·fromLon·toLat·toLon)는 완료·취소 183일 뒤 삭제(주소 남김). `CRON_SECRET` 이 없거나 다르면 401.
+- 서버 전용 컬렉션(앱은 읽기·쓰기 없음 — 콘솔 규칙에 허용 줄이 없어야 함): `rj_guard` · `rj_geo_log`(확인자료) · `rj_geo_consent`(동의 이력, 지우지 않음)
+- `index.html`이 부르는 주소 7곳: `https://roadjob.vercel.app/api/rc-quick` ×3, `.../api/rc-notify` ×1, `.../api/send-sms` ×1, `.../api/helper-chat` ×1, `.../api/rj-geo` ×1
 
 **상대경로(`/api/…`)가 아니라 절대주소를 쓰는 이유**: `roadjob.co.kr` 은 아직 **GitHub Pages**가 서빙한다(Pages에는 `/api`가 없고 POST는 405). 절대주소라 Pages에서 서빙되는 지금도, 도메인을 Vercel로 옮긴 뒤에도 똑같이 동작한다. 도메인 이사 후 상대경로로 바꾸고 싶으면 그때 별도로 정한다.
 
 배포 설정: `vercel.json` — 서울 리전 `icn1`, `maxDuration` 15초 (코스로드와 동일).
 `package.json`은 **일부러 두지 않는다** — 코스로드도 없이 ESM(`export default`) `.js`가 Vercel 자동 인식으로 돌고 있어, 조건을 똑같이 맞춘 것이다.
 
-필요한 Vercel 환경변수(값은 콘솔에만): `RC_TMAP_KEY`(또는 `TMAP_KEY`) / `ALIGO_KEY` · `ALIGO_USER_ID` · `ALIGO_SENDER` / `RC_SA_EMAIL` · `RC_SA_KEY` / `RJ_OWNER_PHONE` / `RELAY_URL` · `RELAY_TOKEN` / `ANTHROPIC_API_KEY`
+필요한 Vercel 환경변수(값은 콘솔에만): `RC_TMAP_KEY`(또는 `TMAP_KEY`) / `ALIGO_KEY` · `ALIGO_USER_ID` · `ALIGO_SENDER` / `RC_SA_EMAIL` · `RC_SA_KEY` / `RJ_OWNER_PHONE` / `RELAY_URL` · `RELAY_TOKEN` / `ANTHROPIC_API_KEY` / `CRON_SECRET`(rj-v17 예약 작업 확인용 — 16자 이상, 글자·숫자만)
 환경변수를 바꾸면 **Redeploy 해야** 반영된다.
 
 **배포 뒤 점검 (돈 나가는 외부 서비스는 가짜 실행만으로 끝내지 않는다 — 12-06 교훈)**
