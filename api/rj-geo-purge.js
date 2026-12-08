@@ -6,7 +6,9 @@
 //     (fromLat·fromLon·toLat·toLon) · 주소·이름·요금 등은 남김 · coordPurgedAt 표시
 //     — 범위: [지난번 기준, 이번 기준). 지난번 기준은 rj_guard/geo_purge 에 남긴다(처음이면 2026-01-01부터).
 //       예약 작업이 며칠 빠져도 다음 번에 그만큼 이어서 하고, 두 번 돌아도 같은 결과(멱등). 이미 지운 것은 좌표가 없어 건너뜀.
-//  3. rj_guard 의 위치 기록 하루 세기(geo_<uid>_<날짜>) 중 30일 지난 것 → 삭제(rj-v17 보완)
+//  3. rj_guard 의 하루 세기 문서(<이름>_<한국날짜> — sms_inq·ai·ai_err·geo_<uid>) 중 30일 지난 것 → 모두 삭제
+//     (rj-v17 보완2 · 사장님 결정 12-08: 세기는 그날 상한에만 쓰고 지난 날 것을 읽는 코드가 없음.
+//      geo_ 만 골라 지우면 다른 세기가 앞 400개를 막아 멈추는 꼴(코드탭 발견) → 전부 지우고, 지운 만큼 다음 쪽을 다시 받음)
 //  rj_geo_consent(동의 이력)는 지우지 않는다.
 //
 //  보안: Vercel 이 예약 작업을 부를 때 Authorization: Bearer <CRON_SECRET> 을 보낸다(Vercel 공식 문서
@@ -39,14 +41,20 @@ async function purgeLogs(cutIso) {
 
 /* rj-v17 보완: 한 범위에 400건이 넘어도 「마지막으로 본 값」 부터 이어서 끝까지 본다(코드탭 제안 ①).
    이어 볼 때 그 값과 같은 문서를 다시 받지만, 이미 좌표가 없어 건너뛴다. 한 번에 최대 10쪽(4,000건) — 넘으면 기준을 옮기지 않고 다음 날 이어서. */
-/* rj_guard 의 geo_ 세기 문서(day 칸 = 한국 날짜)만 — 다른 세기(sms_inq_·ai_ 등)는 건드리지 않는다 */
-async function purgeGeoCounters(beforeDay) {
-  const docs = await runRange(GUARD_COL, 'day', null, beforeDay, 'str', 400);
-  const mine = docs.filter(d => /\/geo_.+_\d{4}-\d{2}-\d{2}$/.test(d.name));   // geo_<uid>_<날짜> 만(geo_purge 기준 문서 제외)
-  if (!mine.length) return 0;
-  const r = await commit(mine.map(d => ({ delete: d.name })));
-  if (!r.ok) { console.error('[rj-geo-purge] 세기 삭제 실패', r.status); return 0; }
-  return mine.length;
+/* rj_guard 의 하루 세기 문서 = day 칸이 있는 문서 전부(lib/rj-guard.js dailyCount 가 <이름>_<한국날짜> 로 만들고 day 칸을 씀).
+   기준 문서 geo_purge 는 day 칸이 없어 안 잡힌다. 지운 만큼 다음 쪽을 다시 받는다(지운 것은 다시 안 나옴 — 이어 보기 필요 없음).
+   한 번에 최대 10쪽(4,000개) — 남으면 다음 날 이어서. */
+async function purgeGuardCounters(beforeDay) {
+  let n = 0;
+  for (let page = 0; page < 10; page++) {
+    const docs = await runRange(GUARD_COL, 'day', null, beforeDay, 'str', 400);
+    if (!docs.length) break;
+    const r = await commit(docs.map(d => ({ delete: d.name })));
+    if (!r.ok) { console.error('[rj-geo-purge] 세기 삭제 실패', r.status); break; }
+    n += docs.length;
+    if (docs.length < 400) break;
+  }
+  return n;
 }
 
 async function purgeOrderCoords(collectionId, cutIso, loIso) {
@@ -88,7 +96,7 @@ export default async function handler(req, res) {
     const cur = await getDoc(CURSOR);
     const lo = str(cur, 'orderCut') || '2026-01-01T00:00:00.000Z';
     const logs = await purgeLogs(cut);
-    const counters = await purgeGeoCounters(new Date(now - 30 * DAY + 9 * 3600 * 1000).toISOString().slice(0, 10));
+    const counters = await purgeGuardCounters(new Date(now - 30 * DAY + 9 * 3600 * 1000).toISOString().slice(0, 10));
     const o1 = await purgeOrderCoords('orders', cut, lo);
     const o2 = await purgeOrderCoords('test_orders', cut, lo);
     if (o1.done && o2.done) {                        // 둘 다 끝났을 때만 기준을 옮긴다
