@@ -6,6 +6,7 @@
 //     (fromLat·fromLon·toLat·toLon) · 주소·이름·요금 등은 남김 · coordPurgedAt 표시
 //     — 범위: [지난번 기준, 이번 기준). 지난번 기준은 rj_guard/geo_purge 에 남긴다(처음이면 2026-01-01부터).
 //       예약 작업이 며칠 빠져도 다음 번에 그만큼 이어서 하고, 두 번 돌아도 같은 결과(멱등). 이미 지운 것은 좌표가 없어 건너뜀.
+//  3. rj_guard 의 위치 기록 하루 세기(geo_<uid>_<날짜>) 중 30일 지난 것 → 삭제(rj-v17 보완)
 //  rj_geo_consent(동의 이력)는 지우지 않는다.
 //
 //  보안: Vercel 이 예약 작업을 부를 때 Authorization: Bearer <CRON_SECRET> 을 보낸다(Vercel 공식 문서
@@ -36,11 +37,25 @@ async function purgeLogs(cutIso) {
   return n;
 }
 
+/* rj-v17 보완: 한 범위에 400건이 넘어도 「마지막으로 본 값」 부터 이어서 끝까지 본다(코드탭 제안 ①).
+   이어 볼 때 그 값과 같은 문서를 다시 받지만, 이미 좌표가 없어 건너뛴다. 한 번에 최대 10쪽(4,000건) — 넘으면 기준을 옮기지 않고 다음 날 이어서. */
+/* rj_guard 의 geo_ 세기 문서(day 칸 = 한국 날짜)만 — 다른 세기(sms_inq_·ai_ 등)는 건드리지 않는다 */
+async function purgeGeoCounters(beforeDay) {
+  const docs = await runRange(GUARD_COL, 'day', null, beforeDay, 'str', 400);
+  const mine = docs.filter(d => /\/geo_.+_\d{4}-\d{2}-\d{2}$/.test(d.name));   // geo_<uid>_<날짜> 만(geo_purge 기준 문서 제외)
+  if (!mine.length) return 0;
+  const r = await commit(mine.map(d => ({ delete: d.name })));
+  if (!r.ok) { console.error('[rj-geo-purge] 세기 삭제 실패', r.status); return 0; }
+  return mine.length;
+}
+
 async function purgeOrderCoords(collectionId, cutIso, loIso) {
   let n = 0, full = false;
   for (const field of ['doneAt', 'canceledAt']) {
-    const docs = await runRange(collectionId, field, loIso, cutIso, 'str', 400);
-    if (docs.length >= 400) full = true;            // 다 못 했음 — 기준을 옮기지 않는다
+   let from = loIso;
+   for (let page = 0; ; page++) {
+    if (page >= 10) { full = true; break; }
+    const docs = await runRange(collectionId, field, from, cutIso, 'str', 400);
     const todo = docs.filter(d => d.fields && COORDS.some(k => k in d.fields));
     for (let i = 0; i < todo.length; i += 200) {
       const r = await commit(todo.slice(i, i + 200).map(d => ({
@@ -52,6 +67,12 @@ async function purgeOrderCoords(collectionId, cutIso, loIso) {
       if (!r.ok) { console.error('[rj-geo-purge] 좌표 삭제 실패', collectionId, r.status); return { n, done: false }; }
     }
     n += todo.length;
+    if (docs.length < 400) break;
+    const last = docs[docs.length - 1].fields[field];
+    const next = last && last.stringValue;
+    if (!next || next === from) { full = true; break; }   // 같은 값이 400건 넘게 — 이어 갈 수 없음, 기준 그대로
+    from = next;
+   }
   }
   return { n, done: !full };
 }
@@ -67,14 +88,15 @@ export default async function handler(req, res) {
     const cur = await getDoc(CURSOR);
     const lo = str(cur, 'orderCut') || '2026-01-01T00:00:00.000Z';
     const logs = await purgeLogs(cut);
+    const counters = await purgeGeoCounters(new Date(now - 30 * DAY + 9 * 3600 * 1000).toISOString().slice(0, 10));
     const o1 = await purgeOrderCoords('orders', cut, lo);
     const o2 = await purgeOrderCoords('test_orders', cut, lo);
     if (o1.done && o2.done) {                        // 둘 다 끝났을 때만 기준을 옮긴다
       await commit([{ update: { name: `${DB}/documents/${CURSOR}`, fields: { orderCut: { stringValue: cut } } },
                       updateMask: { fieldPaths: ['orderCut'] } }]);
     }
-    console.log('[rj-geo-purge] 기준', cut.slice(0, 10), '확인자료 삭제', logs, '주문 좌표 삭제', o1.n, '시험 주문', o2.n);
-    return res.status(200).json({ ok: true, cut: cut.slice(0, 10), logs, orders: o1.n, testOrders: o2.n });
+    console.log('[rj-geo-purge] 기준', cut.slice(0, 10), '확인자료 삭제', logs, '주문 좌표 삭제', o1.n, '시험 주문', o2.n, '세기 삭제', counters);
+    return res.status(200).json({ ok: true, cut: cut.slice(0, 10), logs, orders: o1.n, testOrders: o2.n, counters });
   } catch (e) {
     console.error('[rj-geo-purge] 오류', e && e.message);
     return res.status(500).json({ ok: false });

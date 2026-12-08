@@ -12,8 +12,8 @@
 //  ★ 기록 실패는 앱 동작을 막지 않는다(앱은 결과를 기다리지 않음) — 서버 로그에 「[rj-geo] … 실패」 만 남긴다.
 // ═══════════════════════════════════════════════════════════
 
-import { openGate } from '../lib/rj-guard.js';
-import { verifyUid, geoPath, geoPathLabel, addLog, setProfileGeo, getDoc, str, commit, DB, SVC, LOG_COL, CONSENT_COL } from '../lib/rj-geolog.js';
+import { openGate, dailyHit } from '../lib/rj-guard.js';
+import { verifyUid, geoPath, geoPathLabel, addLog, setProfileGeo, getDoc, str, commit, DB, SVC, LOG_COL, CONSENT_COL, GEO_PER_DAY } from '../lib/rj-geolog.js';
 
 export default async function handler(req, res) {
   if (openGate(req, res)) return;
@@ -23,6 +23,11 @@ export default async function handler(req, res) {
     const col = function(name){ return test ? 'test_' + name : name; };
     const uid = await verifyUid(idToken);
     if (!uid) return res.status(401).json({ ok: false, message: '로그인이 필요합니다.' });
+    /* rj-v17 보완: 기록 남발 막기 — uid 당 하루 상한(rj_guard geo_<uid>_<한국날짜>). 세기 실패도 막힘(닫힌 채 실패) */
+    if (!(await dailyHit('geo_' + uid, GEO_PER_DAY))) {
+      console.error('[rj-geo] 하루 상한', act);
+      return res.status(429).json({ ok: false, message: '오늘 기록 한도를 넘었습니다.' });
+    }
     const p = geoPath(req.headers && req.headers['user-agent']);
     const T = !!test;
 
