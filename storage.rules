@@ -1,0 +1,26 @@
+rules_version = '2';
+// 로드잡 Storage 규칙 — 원본은 저장소 이 파일(rj-v18 보완). 게시는 사장님이 콘솔에서.
+// 쓰는 곳: index.html 가입·내정보(license_review/<uid>.jpg 올림) · 탈퇴(자기 사진 지움)
+//          admin.html 면허 검수(사진 보기) · 반려·파기(사진 지움)
+service firebase.storage {
+  match /b/{bucket}/o {
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn()
+        && firestore.exists(/databases/(default)/documents/admins/$(request.auth.uid));
+    }
+    function isOwnFile(file) { return signedIn() && file == request.auth.uid + '.jpg'; }
+
+    match /license_review/{file} {
+      // 기사 본인 사진만 올림·바꿈 (남의 사진 덮어쓰기 막음)
+      allow create, update: if isOwnFile(file)
+        && request.resource.size < 5 * 1024 * 1024
+        && request.resource.contentType.matches('image/.*');
+      // 지우기: 본인(탈퇴) 또는 관리자(반려·파기)
+      allow delete: if isOwnFile(file) || isAdmin();
+      // 보기: 관리자만
+      allow get, list: if isAdmin();
+    }
+    // 그 밖의 경로는 규칙이 없으므로 전부 거부
+  }
+}

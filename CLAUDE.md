@@ -107,6 +107,7 @@ Vercel 에서 `apis.aligo.in` 을 직접 부르면 Vercel IP 가 무엇이든 `-
 - 직전 콘솔 원문: `firestore.rules.backup-20261215` (되돌릴 때 이것을 붙여넣기).
 - 새 컬렉션·새 칸을 앱이 쓰면 이 파일도 같은 회차에 고치고, 보고에 「콘솔 게시 필요」를 적는다. 규칙에 없는 경로는 전부 거부된다.
 - 앱이 주문 문서에 **새 칸을 쓰면 수락·취소·픽업·완료 규칙(hasOnly 칸 목록)에 걸린다** — 같이 고칠 것.
+- **Storage 규칙도 같다**: 원본은 저장소 `storage.rules`(직전 콘솔 원문 `storage.rules.backup-20261215`). 면허 사진은 `license_review/<본인 uid>.jpg` 만 올릴 수 있다 — 경로·파일 이름을 바꾸면 규칙도 같은 회차에 고친다.
 
 ### ⑥ `rj_guard` 의 `day` 칸 = 하루 세기 → 30일 뒤 자동 삭제 (rj-v17 보완2)
 `api/rj-geo-purge.js` 가 `rj_guard` 에서 **`day` 칸이 있는 문서를 모두 하루 세기로 보고 30일 뒤 지운다**(sms_inq_·ai_·ai_err_·geo_<uid>_). 기준 문서 `geo_purge` 는 `day` 칸이 없어 안 지워진다.
