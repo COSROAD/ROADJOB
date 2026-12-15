@@ -831,8 +831,10 @@ function finish(){
   if(joined){
     /* 이미 가입한 사람이 프로필을 고치는 중.
        동의 기록·가입일은 건드리지 않는다 (법적 증빙).
-       면허 인증 상태도 새 사진을 올릴 때만 바꾼다. */
-    profile.licenseVerify = D.licenseImg ? 'pending' : (D.licenseVerify || 'none');
+       면허 인증 상태도 새 사진을 올릴 때만 바꾼다.
+       (rj-v18 보완2: 새 사진이 없으면 licenseVerify 를 아예 보내지 않는다 —
+        기기에 묵은 값으로 관리자 결과를 덮거나, 규칙에 막혀 저장이 안 되는 것 방지) */
+    if(D.licenseImg) profile.licenseVerify = 'pending';
   } else {
     profile.agreePrivacy     = D.agree1;
     profile.agreeUniqueId    = D.agree2;
@@ -856,7 +858,7 @@ function finish(){
     })
     .then(function(){
       D.licenseImg = null;                 // 올렸으니 이 기기에서는 즉시 버린다
-      D.licenseVerify = profile.licenseVerify;
+      if(profile.licenseVerify) D.licenseVerify = profile.licenseVerify;
       joined = true;
       if(firstJoin && D.agreeGeo) rjGeo({ act:'consent', role:'driver', on:true });
       save(); setBusy(false); next();
