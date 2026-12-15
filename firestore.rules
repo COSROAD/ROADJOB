@@ -1,0 +1,212 @@
+// ─────────────────────────────────────────────────────────────
+// 로드잡 Firestore 보안 규칙 — rj-v18 보안 회차 (2026-12-15 설계 · 로드잡 Cowork 창)
+// 프로젝트 ROADJOB (roadcrew-1e9cd). 실사용 + 테스트(test_) 같은 규칙.
+// 적용: 사장님 확인 → Firebase 콘솔 → Firestore → 규칙 → 이 내용 전체 붙여넣기 → 「게시」
+// 되돌리기: 깃허브_업로드용/firestore.rules.backup-20261215 (12-15 콘솔 원문) 전체 붙여넣기 → 게시
+//
+// 기준: 공통규칙 보안 선행 게이트 — 「앱을 거치지 않고 클라이언트가 직접 쓰면?」
+// 이번에 막는 것 (검토_로드잡Firestore규칙_20261215.md ①③④⑤⑥⑦ + 같은 꼴 전수)
+//   ① 기사가 자기 면허 인증(licenseVerify)을 스스로 'verified' 로 찍기 → 본인은 none·pending 만
+//   ③ 열린 주문을 수락하며 요금·주소·고객 연락처까지 바꾸기 → 수락 때 바뀌는 칸 6개만
+//      + 같은 꼴: 고객 취소(2칸)·기사 픽업/완료(2칸)·지원서 상태(2칸)도 바뀌는 칸을 묶음
+//   ④ 업체 정보를 로그인한 누구나 읽기 → 본인·관리자만(앱이 남의 업체 문서를 읽는 곳 0)
+//   ⑤ 관리자 명단 목록 → 본인 문서 확인만
+//   ⑥ 문의 무제한 쓰기 → 칸·길이 제한(로그인 전 화면에서도 보내야 해서 로그인 조건은 안 둠)
+//   ② 일부: 주문 읽기를 「고객 본인 · 배정 기사 · 열린 주문은 기사만 · 관리자」 로 좁힘
+//      (업체·일반 로그인 사용자가 남의 주문을 훑는 길은 닫힘. 열린 주문의 고객 연락처가 기사에게
+//       내려가는 것은 앱 구조 변경이 필요 — 다음 회차 rj-v19 설계)
+// 규칙에 없는 경로(rj_guard · rj_geo_log · rj_geo_consent 등)는 전부 거부 — 서버(서비스 계정)만 씀.
+// ─────────────────────────────────────────────────────────────
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() { return request.auth != null; }
+    function isAdmin() {
+      return signedIn() && exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    // 기사인가 — 내 uid 의 기사 문서가 있는가 (p = '' 실사용 / 'test_' 시험)
+    function isDriver(p) {
+      return signedIn() && exists(/databases/$(database)/documents/$(p + 'drivers')/$(request.auth.uid));
+    }
+    function changed() { return request.resource.data.diff(resource.data).affectedKeys(); }
+
+    // ── 기사 문서 ──────────────────────────────────────────────
+    // 관리자만 바꾸는 칸: licenseVerify 를 verified·rejected 로 · licenseReviewedAt
+    // 서버만 쓰는 칸: agreeGeoAt(rj-v17) · 한 번 쓰고 안 바꾸는 칸: agreedAt·createdAt(동의 증빙)
+    function driverCreateOk(uid) {
+      return signedIn() && request.auth.uid == uid
+        && request.resource.data.get('licenseVerify', 'none') in ['none', 'pending']
+        && !request.resource.data.keys().hasAny(['licenseReviewedAt', 'agreeGeoAt'])
+        && request.resource.data.get('licenseImgPath', '') in ['', 'license_review/' + uid + '.jpg'];
+    }
+    function driverSelfUpdateOk(uid) {
+      return signedIn() && request.auth.uid == uid
+        && !changed().hasAny(['uid', 'licenseReviewedAt', 'agreeGeoAt', 'agreedAt', 'createdAt'])
+        && (!changed().hasAny(['licenseVerify'])
+            || request.resource.data.licenseVerify in ['none', 'pending'])
+        && (!changed().hasAny(['licenseImgPath'])
+            || request.resource.data.licenseImgPath in ['', 'license_review/' + uid + '.jpg']);
+    }
+
+    // ── 주문 ───────────────────────────────────────────────────
+    function orderCreateOk() {
+      return signedIn()
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.status == 'open'
+        && !request.resource.data.keys().hasAny(['driverId', 'driverName', 'driverPhone', 'acceptedAt',
+                                                 'pickedAt', 'doneAt', 'canceledAt', 'fromSrc', 'fromPath', 'coordPurgedAt']);
+    }
+    function orderReadOk(p) {
+      return signedIn() && (
+           resource.data.customerId == request.auth.uid
+        || resource.data.driverId == request.auth.uid      // 칸이 없으면 이 줄만 거짓(|| 는 오류를 건너뜀) — 목록 조회 where driverId== 와 맞추려고 get() 을 안 씀
+        || (resource.data.status == 'open' && isDriver(p))
+        || isAdmin());
+    }
+    function orderUpdateOk(p) {
+      return signedIn() && (
+        // 고객: 열린 주문 취소만 (앱 cancelOrder)
+        (resource.data.customerId == request.auth.uid
+          && resource.data.status == 'open'
+          && request.resource.data.status == 'canceled'
+          && changed().hasOnly(['status', 'canceledAt']))
+        // 기사: 열린 주문 수락 — 자기 이름으로, 바뀌는 칸 6개만 (앱 acceptOrder)
+        || (resource.data.status == 'open' && isDriver(p)
+          && request.resource.data.status == 'accepted'
+          && request.resource.data.driverId == request.auth.uid
+          && changed().hasOnly(['status', 'driverId', 'driverName', 'driverPhone', 'driverVehicle', 'acceptedAt']))
+        // 배정 기사: 픽업·완료만 (앱 orderPicked · orderDone)
+        || (resource.data.get('driverId', '') == request.auth.uid
+          && ((resource.data.status == 'accepted' && request.resource.data.status == 'picked'
+                 && changed().hasOnly(['status', 'pickedAt']))
+           || (resource.data.status in ['accepted', 'picked'] && request.resource.data.status == 'done'
+                 && changed().hasOnly(['status', 'doneAt']))))
+      );
+    }
+
+    // ── 지원서·제안 ────────────────────────────────────────────
+    function appUpdateOk() {
+      return signedIn()
+        && (resource.data.driverId == request.auth.uid || resource.data.companyId == request.auth.uid)
+        && changed().hasOnly(['status', 'respondedAt']);
+    }
+
+    // ── 관리자 명단: 앱은 「내가 관리자인가」 만 본다 (admin.html getDoc 자기 문서) ──
+    match /admins/{uid} {
+      allow get:   if signedIn() && request.auth.uid == uid;
+      allow list:  if false;
+      allow write: if false;
+    }
+
+    // ── 문의: 로그인 전 화면에서도 보낸다(로디 「문의 보내기」) — 칸·길이로 막는다 ──
+    match /rj_inquiries/{doc} {
+      allow create: if request.resource.data.keys().hasOnly(['role', 'roleText', 'name', 'type', 'text', 'contact', 'test', 'date', 'status'])
+        && request.resource.data.status == 'new'
+        && request.resource.data.get('role', '') in ['driver', 'company']
+        && request.resource.data.get('roleText', '') in ['기사', '업체']
+        && request.resource.data.get('test', false) is bool
+        && request.resource.data.get('date', '') is string && request.resource.data.get('date', '').size() <= 40
+        && request.resource.data.text is string && request.resource.data.text.size() <= 2000
+        && request.resource.data.get('name', '') is string && request.resource.data.get('name', '').size() <= 60
+        && request.resource.data.get('contact', '') is string && request.resource.data.get('contact', '').size() <= 30
+        && request.resource.data.get('type', '') is string && request.resource.data.get('type', '').size() <= 30;
+      allow read, update: if isAdmin();
+      allow delete: if false;
+    }
+
+    // ═══ 실사용 ═══════════════════════════════════════════════
+    match /drivers/{uid} {
+      allow read: if signedIn()
+        && (request.auth.uid == uid || isAdmin() || resource.data.agreeOpenProfile == true);
+      allow create: if driverCreateOk(uid);
+      allow update: if driverSelfUpdateOk(uid) || isAdmin();
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+    match /companies/{uid} {
+      allow read:   if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+        && !request.resource.data.keys().hasAny(['agreeGeoAt']);          // agreeGeoAt 은 서버(rj-geo)만
+      allow update: if signedIn() && request.auth.uid == uid
+        && !changed().hasAny(['agreeGeoAt']);
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+    match /jobs/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.companyId == request.auth.uid;
+      allow update: if signedIn() && resource.data.companyId == request.auth.uid
+        && request.resource.data.companyId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.companyId == request.auth.uid;
+    }
+    match /applications/{id} {
+      allow create: if signedIn()
+        && (request.resource.data.driverId == request.auth.uid
+            || request.resource.data.companyId == request.auth.uid);
+      allow read: if signedIn()
+        && (resource.data.driverId == request.auth.uid
+            || resource.data.companyId == request.auth.uid
+            || isAdmin());
+      allow update: if appUpdateOk();
+      allow delete: if signedIn()
+        && (resource.data.driverId == request.auth.uid
+            || resource.data.companyId == request.auth.uid);
+    }
+    match /orders/{id} {
+      allow create: if orderCreateOk();
+      allow read:   if orderReadOk('');
+      allow update: if orderUpdateOk('');
+      allow delete: if false;   // 앱이 지우는 곳 0 — 주문 기록은 남기고 좌표만 6개월 뒤 서버가 지움(rj-v17)
+    }
+    match /purge_requests/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid;
+      allow read, delete: if isAdmin();
+    }
+
+    // ═══ 시험(test_) — 실사용과 같은 규칙 ═════════════════════
+    match /test_drivers/{uid} {
+      allow read: if signedIn()
+        && (request.auth.uid == uid || isAdmin() || resource.data.agreeOpenProfile == true);
+      allow create: if driverCreateOk(uid);
+      allow update: if driverSelfUpdateOk(uid) || isAdmin();
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+    match /test_companies/{uid} {
+      allow read:   if signedIn() && (request.auth.uid == uid || isAdmin());
+      allow create: if signedIn() && request.auth.uid == uid
+        && !request.resource.data.keys().hasAny(['agreeGeoAt']);          // agreeGeoAt 은 서버(rj-geo)만
+      allow update: if signedIn() && request.auth.uid == uid
+        && !changed().hasAny(['agreeGeoAt']);
+      allow delete: if signedIn() && request.auth.uid == uid;
+    }
+    match /test_jobs/{id} {
+      allow read: if signedIn();
+      allow create: if signedIn() && request.resource.data.companyId == request.auth.uid;
+      allow update: if signedIn() && resource.data.companyId == request.auth.uid
+        && request.resource.data.companyId == request.auth.uid;
+      allow delete: if signedIn() && resource.data.companyId == request.auth.uid;
+    }
+    match /test_applications/{id} {
+      allow create: if signedIn()
+        && (request.resource.data.driverId == request.auth.uid
+            || request.resource.data.companyId == request.auth.uid);
+      allow read: if signedIn()
+        && (resource.data.driverId == request.auth.uid
+            || resource.data.companyId == request.auth.uid
+            || isAdmin());
+      allow update: if appUpdateOk();
+      allow delete: if signedIn()
+        && (resource.data.driverId == request.auth.uid
+            || resource.data.companyId == request.auth.uid);
+    }
+    match /test_orders/{id} {
+      allow create: if orderCreateOk();
+      allow read:   if orderReadOk('test_');
+      allow update: if orderUpdateOk('test_');
+      allow delete: if false;
+    }
+    match /test_purge_requests/{uid} {
+      allow create: if signedIn() && request.auth.uid == uid;
+      allow read, delete: if isAdmin();
+    }
+  }
+}
