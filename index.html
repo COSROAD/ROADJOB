@@ -273,7 +273,7 @@ document.dispatchEvent(new Event('fbready'));
 <script>
 // ── 앱 버전 자동 갱신 ──
 // 새 버전 배포 시: 아래 APP_VERSION 숫자를 +1, version.json의 version도 같은 숫자로 올림
-const APP_VERSION = 14;
+const APP_VERSION = 15;
 (function checkAppVersion(){
   try{
     fetch('version.json?t=' + Date.now(), {cache:'no-store'})
@@ -348,6 +348,11 @@ function save(){
     localStorage.setItem(lk('rc_driver'), JSON.stringify(copy));
   }catch(e){ console.warn('저장 실패(무시하고 계속):', e); }
 }
+/* rj-v19: 면허 진위 조회용 번호 — 사진과 같이 메모리에만 둔다(D·localStorage 에 넣지 않음).
+   서버에는 license_check/{uid} 에만 쓰고(관리자만 읽음), 사진 삭제·「나중에」·제출 뒤 즉시 비운다. */
+var LIC = { birth:'', licenseNo:'', serial:'' };
+function licOk(){ return /^[0-9]{6}$/.test(LIC.birth) && /^[0-9]{12}$/.test(LIC.licenseNo) && /^[0-9A-Z]{6}$/.test(LIC.serial); }
+function licClear(){ LIC = { birth:'', licenseNo:'', serial:'' }; }
 function live(){ return window._live === true; }
 function toast(m){ var t=document.getElementById('toast'); t.textContent=m; t.style.display='block';
   clearTimeout(window._tt); window._tt=setTimeout(function(){t.style.display='none';},2600); }
@@ -724,7 +729,16 @@ p4:function(){
   +'<h2 class="step-title">면허 인증</h2>'
   +'<p class="step-desc">면허증을 확인하면 <b>✅ 인증 배지</b>가 붙어요.<br>업체가 훨씬 믿고 연락합니다.</p>'
   +(D.licenseImg
-    ? '<div class="preview"><img src="'+D.licenseImg+'"><button class="del" onclick="D.licenseImg=null;save();render()">삭제</button></div>'
+    ? '<div class="preview"><img src="'+D.licenseImg+'"><button class="del" onclick="D.licenseImg=null;licClear();save();render()">삭제</button></div>'
+      /* rj-v19: 진위 조회용 번호 3개 — 사진을 올릴 때만, 모두 필수 */
+      +'<div class="hint" style="margin-top:12px;">면허증 앞면 번호와 오른쪽 아래 작은 6자리(암호일련번호)를 그대로 적어 주세요. 진위 조회에만 쓰고 확인 즉시 파기합니다.</div>'
+      +'<div class="field" style="margin-top:10px;"><label class="lb">생년월일 6자리 <span class="req">*</span></label>'
+      +'<input type="tel" id="f-lic-birth" inputmode="numeric" maxlength="6" placeholder="예) 900101" autocomplete="off" value="'+LIC.birth+'" oninput="LIC.birth=this.value.replace(/[^0-9]/g,\'\').slice(0,6);this.value=LIC.birth;chk()"></div>'
+      +'<div class="field"><label class="lb">운전면허번호 12자리 <span class="req">*</span></label>'
+      +'<input type="tel" id="f-lic-no" inputmode="numeric" maxlength="20" placeholder="숫자만 (하이픈 없이)" autocomplete="off" value="'+LIC.licenseNo+'" oninput="LIC.licenseNo=this.value.replace(/[^0-9]/g,\'\').slice(0,12);this.value=LIC.licenseNo;chk()">'
+      +'<div class="hint">지역명이 적힌 옛 면허(예: 서울 12-…)는 숫자 2자리 지역번호로 적어 주세요(서울 11 …) — 모르면 내 정보 → 문의</div></div>'
+      +'<div class="field"><label class="lb">암호일련번호 6자리 <span class="req">*</span></label>'
+      +'<input type="text" id="f-lic-serial" maxlength="6" placeholder="면허증 오른쪽 아래 작은 6자리" autocomplete="off" autocapitalize="characters" value="'+LIC.serial+'" oninput="LIC.serial=this.value.replace(/[^0-9A-Za-z]/g,\'\').toUpperCase().slice(0,6);this.value=LIC.serial;chk()"></div>'
     : (submitted
         ? '<div style="background:#ECFDF3;border:1px solid #A6F4C5;border-radius:14px;padding:18px;text-align:center;">'
           +'<div style="font-size:15px;font-weight:800;color:#027A48;">면허증을 이미 제출했습니다</div>'
@@ -733,7 +747,7 @@ p4:function(){
           +'<div style="margin-top:12px;">'+uploadLabel+'</div>'
         : uploadLabel))
   +'<div style="background:var(--navy-soft);border-radius:14px;padding:16px;margin-top:18px;font-size:13.5px;color:var(--navy);line-height:1.75;">'
-  +'<b>🔒 안전하게 처리합니다</b><br>면허증 사본은 <b>진위 확인 용도로만</b> 사용되며, <b>인증 완료 즉시 파기</b>합니다. 사본을 보관하지 않습니다.</div>'
+  +'<b>🔒 안전하게 처리합니다</b><br>면허증 사본과 번호는 <b>진위 확인에만</b> 쓰고 <b>확인 즉시 파기</b>합니다.</div>'
   +(submitted ? '' : '<button class="viewmore" style="margin-top:12px;" onclick="skipLicense()">나중에 인증할래요 →</button>'); },
 done:function(){ return ''
   +'<div class="done"><div class="mark">✓</div>'
@@ -756,7 +770,7 @@ agree:function(){ return '<button class="btn btn-main" id="nx" onclick="next()" 
 p1:   function(){ return '<button class="btn btn-main" id="nx" onclick="next()" '+(valid()?'':'disabled')+'>다음</button>'; },
 p2:   function(){ return '<button class="btn btn-main" id="nx" onclick="next()" '+(valid()?'':'disabled')+'>다음</button>'; },
 p3:   function(){ return '<button class="btn btn-main" id="nx" onclick="next()" '+(valid()?'':'disabled')+'>다음</button>'; },
-p4:   function(){ return '<button class="btn btn-main" id="nx" onclick="finish()">'+(D.licenseImg?'인증 요청하고 완료':'완료')+'</button>'; },
+p4:   function(){ return '<button class="btn btn-main" id="nx" onclick="finish()" '+(valid()?'':'disabled')+'>'+(D.licenseImg?'인증 요청하고 완료':'완료')+'</button>'; },
 done: function(){ return '<button class="btn btn-main" onclick="enterMain()">일자리 보러가기</button>'; }
 };
 
@@ -768,6 +782,7 @@ function valid(){
   if(s==='p1') return D.name.trim().length>0 && D.areas.length>0;
   if(s==='p2') return !!D.license && D.vehicles.length>0;
   if(s==='p3') return !!D.career && D.worktypes.length>0;
+  if(s==='p4') return !D.licenseImg || licOk();   // rj-v19: 사진을 올리면 번호 3개 형식까지 맞아야
   return true;
 }
 function chk(){ var b=document.getElementById('nx'); if(b) b.disabled=!valid()||busy; save(); }
@@ -817,6 +832,7 @@ function finish(){
   if(!live()){ next(); return; }
   var u = window._auth.currentUser;
   if(!u){ toast('인증 정보가 없습니다. 처음부터 다시 시도해 주세요.'); return; }
+  if(D.licenseImg && !licOk()){ toast('면허 번호 3개를 형식에 맞게 적어 주세요.'); return; }   // rj-v19
   setBusy(true,'저장 중...');
   var fb = window._fb;
 
@@ -850,6 +866,11 @@ function finish(){
     var r = fb.ref(window._st, 'license_review/'+u.uid+'.jpg');
     task = fb.uploadString(r, D.licenseImg, 'data_url').then(function(){
       profile.licenseImgPath = 'license_review/'+u.uid+'.jpg';
+      /* rj-v19: ② 진위 조회용 번호 — license_check/{uid} 에만(관리자만 읽음). 실패하면 drivers 저장으로 가지 않는다 */
+      setBusy(true,'면허 정보 저장 중...');
+      return fb.setDoc(fb.doc(window._db, col('license_check'), u.uid),
+        { birth:LIC.birth, licenseNo:LIC.licenseNo, serial:LIC.serial, at:fb.serverTimestamp() })
+        .catch(function(){ var er = new Error('license_check'); er.code = 'rj/license-check'; throw er; });
     });
   }
   task.then(function(){
@@ -858,6 +879,7 @@ function finish(){
     })
     .then(function(){
       D.licenseImg = null;                 // 올렸으니 이 기기에서는 즉시 버린다
+      licClear();                          // rj-v19: 번호도 즉시 버린다
       if(profile.licenseVerify) D.licenseVerify = profile.licenseVerify;
       joined = true;
       if(firstJoin && D.agreeGeo) rjGeo({ act:'consent', role:'driver', on:true });
@@ -868,6 +890,8 @@ function finish(){
       var code = (e && e.code) || '';
       if(code.indexOf('storage/') === 0){
         toast('면허증 사진을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.');
+      } else if(code === 'rj/license-check'){
+        toast('면허 정보를 저장하지 못했습니다. 잠시 후 다시 시도해 주세요.');   // rj-v19 (사진은 남아도 됨 — 다시 내면 덮어씀)
       } else if(code === 'permission-denied'){
         toast('저장 권한이 없습니다. 처음부터 다시 시도해 주세요.');
       } else {
@@ -953,7 +977,7 @@ function upImg(ev){
     toast('사진을 확인했습니다. 아래 완료를 눌러주세요.');
   });
 }
-function skipLicense(){ D.licenseImg=null; save(); finish(); }
+function skipLicense(){ D.licenseImg=null; licClear(); save(); finish(); }
 function fmtPhone(p){ if(!p) return ''; return p.replace(/(\d{3})(\d{3,4})(\d{4})/,'$1-$2-$3'); }
 function row(k,v){ return '<div class="row"><span class="k">'+k+'</span><span class="v">'+v+'</span></div>'; }
 
@@ -968,8 +992,8 @@ var TERMS = {
  p1:{t:'개인정보 수집·이용 동의 [필수]', b:'<b>수집 항목</b><br>이름, 휴대폰번호, 활동 희망지역, 면허 종류, 보유 차량, 경력<br><br>'
    +'<b>수집·이용 목적</b><br>회원 식별, 채용 매칭 및 일감 연결, 서비스 안내<br><br>'
    +'<b>보유 기간</b><br>회원 탈퇴 시까지<br><br>동의를 거부하실 수 있으나, 필수 항목 미동의 시 서비스 이용이 제한됩니다.'},
- p2:{t:'고유식별정보 수집·이용 동의 [필수]', b:'<b>수집 항목</b><br>운전면허증 사본(운전면허번호 포함)<br><br>'
-   +'<b>수집·이용 목적</b><br>운전면허 진위 및 운전 자격 확인<br><br>'
+ p2:{t:'고유식별정보 수집·이용 동의 [필수]', b:'<b>수집 항목</b><br>운전면허증 사본, 운전면허번호·암호일련번호·생년월일(진위 조회용)<br><br>'
+   +'<b>수집·이용 목적</b><br>운전면허 진위 및 운전 자격 확인 · 도로교통공단 면허증 진위여부 조회<br><br>'
    +'<b>보유 기간</b><br><b>인증 완료 즉시 파기</b> — 사본을 보관하지 않습니다.<br><br>'
    +'운전면허번호는 「개인정보보호법」상 고유식별정보로, 별도 동의를 받아 처리합니다.'},
  p3:{t:'업체에 프로필 공개 동의 [선택]', b:'업체가 회원님의 프로필(이름·경력·보유차량·활동지역)을 열람하고 채용 제안을 보낼 수 있습니다.<br><br>미동의하셔도 <b>직접 공고에 지원하는 것은 가능</b>합니다.'}
@@ -1400,7 +1424,7 @@ me:function(){
 
 /* ── 회원 탈퇴 (개인정보 삭제 요구권) ── */
 function withdraw(){
-  if(!confirm('정말 탈퇴하시겠습니까?\n\n· 프로필, 지원 내역이 모두 삭제됩니다\n· 면허증 사진도 함께 파기됩니다\n· 되돌릴 수 없습니다')) return;
+  if(!confirm('정말 탈퇴하시겠습니까?\n\n· 프로필, 지원 내역이 모두 삭제됩니다\n· 면허증 사진·번호도 함께 파기됩니다\n· 되돌릴 수 없습니다')) return;
   if(!confirm('마지막 확인입니다.\n\n탈퇴하면 복구할 수 없습니다. 진행할까요?')) return;
 
   var u = window._auth.currentUser;
@@ -1423,6 +1447,11 @@ function withdraw(){
         });
     })
     .then(function(){
+      /* rj-v19: 진위 조회용 번호도 지운다(없으면 그대로 성공). 못 지우면 아래 파기 요청으로 관리자가 지운다 */
+      return fb.deleteDoc(fb.doc(db,col('license_check'),u.uid))
+        .catch(function(e){ imgLeft = true; console.warn('면허 번호 삭제 실패:', (e&&e.code)||''); });
+    })
+    .then(function(){
       return fb.getDocs(fb.query(fb.collection(db,col('applications')), fb.where('driverId','==',u.uid)));
     })
     .then(function(snap){
@@ -1430,7 +1459,7 @@ function withdraw(){
       return Promise.all(jobs);
     })
     .then(function(){
-      /* 면허증을 못 지웠으면, 관리자가 파기하도록 기록만 남기고 프로필은 지운다 */
+      /* 면허증(사진·번호)을 못 지웠으면, 관리자가 파기하도록 기록만 남기고 프로필은 지운다 */
       if(imgLeft){
         return fb.setDoc(fb.doc(db,col('purge_requests'),u.uid), {
           uid:u.uid, reason:'withdraw', requestedAt:new Date().toISOString()
@@ -2074,7 +2103,7 @@ function licenseNotice(){
   return '';
 }
 /* 면허증만 다시 올리기 (프로필 전체를 다시 쓰지 않게) */
-function reLicense(){ D.licenseImg=null; window._mode='signup'; step=7; render(); }
+function reLicense(){ D.licenseImg=null; licClear(); window._mode='signup'; step=7; render(); }
 
 function tag(t){ return '<span style="font-size:12.5px;font-weight:700;color:var(--ink-soft);background:#F2F4F7;border-radius:8px;padding:6px 10px;">'+t+'</span>'; }
 function fchip(t,k){ return '<span style="display:inline-flex;align-items:center;gap:6px;background:var(--navy);color:#fff;border-radius:20px;padding:7px 12px;font-size:12.5px;font-weight:700;margin-right:6px;">'
@@ -2330,7 +2359,7 @@ var HELP_QA = [
 {role:'driver', keys:['인증번호','문자가안','안와','안옴','재전송','인증실패'], t:'인증번호가 안 올 때',
  a:'1. 번호를 숫자만, - 없이 넣으셨는지 봐주세요 (예: 01012345678)\n2. 문자 수신 차단·스팸함을 확인해 주세요\n3. 그래도 안 오면 뒤로 갔다가 다시 「인증번호 받기」를 눌러주세요\n※ 파일을 직접 열어 보는 시안 모드에서는 진짜 인증이 되지 않습니다. roadjob.co.kr 로 접속해 주세요.'},
 {role:'driver', keys:['면허','면허증','배지','검수','인증배지'], t:'면허 인증 (✅ 배지)',
- a:'1. 가입 마지막 단계 또는 내정보에서 면허증 사진을 올립니다\n2. 관리자가 확인하면 이름 옆에 ✅ 인증 배지가 붙어요\n3. 인증된 기사는 업체가 훨씬 믿고 연락합니다\n🔒 면허증 사진은 진위 확인 용도로만 쓰고 확인 즉시 파기합니다. 사본을 보관하지 않아요.\n※ 이미 제출하셨다면 「제출됨(검수중/인증됨)」으로 표시되고, 바꾸실 때만 새 사진을 올리면 됩니다.'},
+ a:'1. 가입 마지막 단계 또는 내정보에서 면허증 사진을 올립니다\n2. 사진 아래에 생년월일 6자리 · 운전면허번호 12자리 · 암호일련번호 6자리(면허증 오른쪽 아래 작은 글자)를 적고 「인증 요청하고 완료」\n3. 관리자가 도로교통공단에서 면허 진위를 조회한 뒤 승인하면 이름 옆에 ✅ 인증 배지가 붙어요\n4. 인증된 기사는 업체가 훨씬 믿고 연락합니다\n🔒 면허증 사진과 번호는 진위 확인에만 쓰고 확인 즉시 둘 다 파기합니다.\n※ 이미 제출하셨다면 「제출됨(검수중/인증됨)」으로 표시되고, 바꾸실 때만 새 사진을 올리면 됩니다.'},
 {role:'driver', keys:['프로필수정','정보수정','내정보','바꾸고싶'], t:'프로필 수정',
  a:'1. 아래 「내정보」 탭 → 「프로필 수정」\n2. 지역·면허·차량·경력·희망 근무형태를 다시 고르면 됩니다\n3. 이미 면허증을 제출하셨으면 다시 올리실 필요 없어요'},
 {role:'driver', keys:['공개','제안받','찾아오','나를찾'], t:'업체에 내 프로필 공개',
@@ -2384,7 +2413,7 @@ var HELP_QA = [
  a:'· 로그아웃: 아래 「내정보」 칸 밑의 「로그아웃」\n· 역할 바꾸기: 로그아웃하면 첫 화면(기사/업체 선택)으로 돌아갑니다\n· 가입 화면 위쪽 🏠 를 눌러도 첫 화면으로 갈 수 있어요'},
 /* '안전'은 키워드로 쓰지 않는다 — 기사 문답의 '안전모'에 먹혀 엉뚱한 답이 나갔다 */
 {role:'all', keys:['개인정보','파기','보관','보안','탈퇴'], t:'개인정보 · 회원 탈퇴',
- a:'· 면허증 사진은 진위 확인 용도로만 쓰고 확인 즉시 파기합니다\n· 기사님 위치(좌표)는 저장하지 않습니다. 업체가 「내 위치」 출발지로 퀵을 주문하면 그 출발지 위치는 주문에 저장되고, 완료 6개월 뒤 지웁니다\n· 위치 이용 기록(좌표 없이 — 시각·기기 종류)은 6개월 보관 뒤 지웁니다\n· 탈퇴는 「내정보」 맨 아래 「회원 탈퇴」\n· 탈퇴하면 프로필과 지원 내역이 모두 지워지고 되돌릴 수 없어, 확인을 두 번 여쭤봅니다'},
+ a:'· 면허증 사진과 번호는 진위 확인 용도로만 쓰고 확인 즉시 파기합니다\n· 기사님 위치(좌표)는 저장하지 않습니다. 업체가 「내 위치」 출발지로 퀵을 주문하면 그 출발지 위치는 주문에 저장되고, 완료 6개월 뒤 지웁니다\n· 위치 이용 기록(좌표 없이 — 시각·기기 종류)은 6개월 보관 뒤 지웁니다\n· 탈퇴는 「내정보」 맨 아래 「회원 탈퇴」\n· 탈퇴하면 프로필과 지원 내역이 모두 지워지고 되돌릴 수 없어, 확인을 두 번 여쭤봅니다'},
 {role:'all', keys:['글씨','작게','화면이상','새로고침','오류'], t:'화면이 이상할 때',
  a:'· 글씨가 너무 작으면: 크롬 ⋮ → 「데스크톱 사이트」 체크를 해제하고 새로고침\n· 화면이 옛날 그대로면: 새로고침 한 번이면 최신으로 바뀝니다\n· 그래도 이상하면 아래 「✉ 문의 보내기」로 알려주세요'},
 {role:'all', keys:['테스트','시험','연습'], t:'테스트 버전',

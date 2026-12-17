@@ -1,5 +1,5 @@
 // ─────────────────────────────────────────────────────────────
-// 로드잡 Firestore 보안 규칙 — rj-v18 보안 회차 (2026-12-15 설계 · 로드잡 Cowork 창)
+// 로드잡 Firestore 보안 규칙 — rj-v18 보안 회차 (2026-12-15 설계 · 로드잡 Cowork 창) + rj-v19 license_check (12-17)
 // 프로젝트 ROADJOB (roadcrew-1e9cd). 실사용 + 테스트(test_) 같은 규칙.
 // 적용: 사장님 확인 → Firebase 콘솔 → Firestore → 규칙 → 이 내용 전체 붙여넣기 → 「게시」
 // 되돌리기: 깃허브_업로드용/firestore.rules.backup-20261215 (12-15 콘솔 원문) 전체 붙여넣기 → 게시
@@ -47,6 +47,22 @@ service cloud.firestore {
             || request.resource.data.licenseVerify in ['none', 'pending'])
         && (!changed().hasAny(['licenseImgPath'])
             || request.resource.data.licenseImgPath in ['', 'license_review/' + uid + '.jpg']);
+    }
+
+    // ── 면허 진위 조회용 번호 (rj-v19) ─────────────────────────
+    // 기사 본인이 면허 사진과 함께 올림 → 관리자만 읽고 도로교통공단 「면허증 진위여부 조회」에 손으로 넣어 봄.
+    // drivers 문서(업체에 공개되는 프로필)와 섞지 않으려고 따로 둔다. 승인·거절·탈퇴·파기 때 지운다.
+    function licenseCheckOk(uid) {
+      return signedIn() && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['birth', 'licenseNo', 'serial', 'at'])
+        && request.resource.data.keys().hasAll(['birth', 'licenseNo', 'serial', 'at'])
+        && request.resource.data.birth is string
+        && request.resource.data.birth.matches('^[0-9]{6}$')
+        && request.resource.data.licenseNo is string
+        && request.resource.data.licenseNo.matches('^[0-9]{12}$')
+        && request.resource.data.serial is string
+        && request.resource.data.serial.matches('^[0-9A-Za-z]{6}$')
+        && request.resource.data.at == request.time;
     }
 
     // ── 주문 ───────────────────────────────────────────────────
@@ -161,6 +177,11 @@ service cloud.firestore {
       allow create: if signedIn() && request.auth.uid == uid;
       allow read, delete: if isAdmin();
     }
+    match /license_check/{uid} {
+      allow create, update: if licenseCheckOk(uid);
+      allow read:   if isAdmin();                                       // 기사 본인도 다시 읽지 않음(앱이 안 씀)
+      allow delete: if signedIn() && (request.auth.uid == uid || isAdmin());   // 탈퇴(본인) · 검수·파기(관리자)
+    }
 
     // ═══ 시험(test_) — 실사용과 같은 규칙 ═════════════════════
     match /test_drivers/{uid} {
@@ -207,6 +228,11 @@ service cloud.firestore {
     match /test_purge_requests/{uid} {
       allow create: if signedIn() && request.auth.uid == uid;
       allow read, delete: if isAdmin();
+    }
+    match /test_license_check/{uid} {
+      allow create, update: if licenseCheckOk(uid);
+      allow read:   if isAdmin();                                       // 기사 본인도 다시 읽지 않음(앱이 안 씀)
+      allow delete: if signedIn() && (request.auth.uid == uid || isAdmin());   // 탈퇴(본인) · 검수·파기(관리자)
     }
   }
 }

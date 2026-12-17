@@ -207,11 +207,12 @@ main:function(){
      + (d.imgUrl
         ? '<div class="preview" style="margin-top:12px;"><img src="'+d.imgUrl+'"></div>'
         : '<div class="hint" style="margin-top:12px;">면허증 이미지를 불러오지 못했습니다.</div>')
+     + licBlock(d, i)
      +'<div style="display:flex;gap:8px;margin-top:14px;">'
      +'<button class="btn btn-main" style="background:#12B76A;padding:13px;font-size:15px;" onclick="review('+i+',\'verified\')">✅ 승인</button>'
      +'<button class="btn btn-ghost" style="padding:13px;font-size:15px;color:#F04438;border-color:#FECDCA;" onclick="review('+i+',\'rejected\')">거절</button>'
      +'</div>'
-     +'<div class="hint" style="margin-top:10px;">승인·거절 시 <b>면허증 사진은 즉시 파기</b>됩니다.</div>'
+     +'<div class="hint" style="margin-top:10px;">승인·거절 시 <b>면허증 사진과 번호는 즉시 파기</b>됩니다.</div>'
      +'</div>';
   }).join('');
 }
@@ -296,6 +297,38 @@ function logout(){
     .then(function(){ location.reload(); });
 }
 
+/* ── rj-v19 면허 진위 조회 (관리자 손 조회) ──
+   도로교통공단 「면허증 진위여부 조회」 는 「프로그램 등으로 무단 사용 금지」 고지 → 자동 조회 없음. 관리자가 새 창에서 손으로 넣는다. */
+var LIC_CHECK_URL = 'https://www.safedriving.or.kr/LnrForRtnLicns/LnrForRtnLicnsTruthYn.do?menuCode=MN-PO-1241';
+function fmtLicNo(n){ n = String(n||''); return n.length===12 ? n.slice(0,2)+'-'+n.slice(2,4)+'-'+n.slice(4,10)+'-'+n.slice(10) : n; }
+function licBlock(d, i){
+  if(!d.lic){
+    return '<div style="margin-top:12px;background:#F2F4F7;border-radius:12px;padding:12px;font-size:13px;color:#667085;">'
+      +'번호 미제출 — 진위 조회 불가(사진만)</div>';
+  }
+  function line(k, v, key){
+    return '<div class="row"><span class="k">'+k+'</span><span class="v"><span style="user-select:all;">'+esc(v)+'</span> '
+      +'<button class="viewmore" style="margin-left:6px;" onclick="copyLic('+i+',\''+key+'\')">복사</button></span></div>';
+  }
+  return '<div style="margin-top:12px;background:var(--navy-soft);border-radius:12px;padding:12px;">'
+    + line('성명', d.name||'-', 'name') + line('생년월일', d.lic.birth, 'birth')
+    + line('면허번호', fmtLicNo(d.lic.licenseNo), 'licenseNo') + line('암호일련번호', d.lic.serial, 'serial')
+    +'<a href="'+LIC_CHECK_URL+'" target="_blank" rel="noopener" class="btn btn-ghost" style="display:block;text-align:center;margin-top:10px;padding:11px;font-size:14px;text-decoration:none;">🔎 도로교통공단 진위 조회 ↗</a>'
+    +'<div class="hint" style="margin-top:8px;">조회 결과가 『암호일련번호가 일치합니다. 도로교통공단 전산 자료와 일치합니다』일 때만 승인하세요. 사진의 얼굴·이름도 맞는지 보세요.</div>'
+    +'</div>';
+}
+/* 복사 — 값은 화면 안 pending 에서 꺼낸다(onclick 에 값을 넣지 않음). 실패하면 값 글자를 길게 눌러 선택 */
+function copyLic(i, key){
+  var d = pending[i]; if(!d) return;
+  var v = key==='name' ? (d.name||'') : (d.lic ? String(d.lic[key]||'') : '');
+  if(!v) return;
+  try{
+    navigator.clipboard.writeText(v)
+      .then(function(){ toast('복사했습니다.'); })
+      .catch(function(){ toast('복사가 안 되면 값을 길게 눌러 선택하세요.'); });
+  }catch(e){ toast('복사가 안 되면 값을 길게 눌러 선택하세요.'); }
+}
+
 /* ── 데이터 ── */
 function loadPending(){
   var fb=window._fb;
@@ -308,6 +341,10 @@ function loadPending(){
           jobs.push(fb.getDownloadURL(fb.ref(window._st, p.licenseImgPath))
             .then(function(u){ p.imgUrl=u; }).catch(function(){}));
         }
+        /* rj-v19: 진위 조회용 번호(license_check/{uid}) — 없음·실패는 null(예전 제출 = 사진만) */
+        p.lic = null;
+        jobs.push(fb.getDoc(fb.doc(window._db,'license_check',p.id))
+          .then(function(s){ p.lic = s.exists() ? s.data() : null; }).catch(function(){ p.lic = null; }));
       });
       return Promise.all(jobs);
     })
@@ -474,7 +511,7 @@ function purgeBanner(){
   return '<div style="background:#FEF3F2;border:1.5px solid #FECDCA;border-radius:14px;padding:16px;margin-bottom:16px;">'
     +'<div style="font-size:15px;font-weight:850;color:#B42318;margin-bottom:6px;">⚠️ 파기해야 할 면허증 '+purges.length+'건</div>'
     +'<div style="font-size:13px;color:#B42318;line-height:1.6;margin-bottom:12px;">'
-    +'탈퇴한 기사의 면허증 사진이 아직 남아 있습니다. 즉시 파기해야 합니다.</div>'
+    +'탈퇴한 기사의 면허증 사진·번호가 아직 남아 있습니다. 즉시 파기해야 합니다.</div>'
     + purges.map(function(p,i){
         return '<div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">'
           +'<div style="flex:1;font-size:12px;color:#B42318;word-break:break-all;">'+esc(p.uid)+'</div>'
@@ -485,12 +522,13 @@ function purgeBanner(){
 }
 function doPurge(i){
   var p = purges[i]; if(!p) return;
-  if(!confirm('이 기사의 면허증 사진을 파기할까요?')) return;
+  if(!confirm('이 기사의 면허증 사진과 번호를 파기할까요?')) return;
   var fb=window._fb;
   fb.deleteObject(fb.ref(window._st, 'license_review/'+p.uid+'.jpg'))
     .catch(function(e){ if(((e&&e.code)||'')!=='storage/object-not-found') throw e; })
+    .then(function(){ return fb.deleteDoc(fb.doc(window._db,'license_check',p.uid)); })   // rj-v19: 번호도(없으면 그대로 성공)
     .then(function(){ return fb.deleteDoc(fb.doc(window._db,'purge_requests',p.id)); })
-    .then(function(){ toast('✅ 면허증 사진을 파기했습니다.'); loadPurges().then(render); })
+    .then(function(){ toast('✅ 면허증 사진과 번호를 파기했습니다.'); loadPurges().then(render); })
     .catch(function(e){ toast('파기 실패: '+((e&&e.code)||e.message)); });
 }
 
@@ -498,9 +536,11 @@ function doPurge(i){
 function review(i, result){
   var d=pending[i]; if(!d) return;
   var fb=window._fb;
-  var msg = result==='verified' ? '이 기사님의 면허를 승인할까요?\n(면허증 사진은 즉시 파기됩니다)'
-                                : '이 기사님의 면허 인증을 거절할까요?\n(면허증 사진은 즉시 파기됩니다)';
+  var msg = result==='verified' ? '이 기사님의 면허를 승인할까요?\n(면허증 사진과 번호는 즉시 파기됩니다)'
+                                : '이 기사님의 면허 인증을 거절할까요?\n(면허증 사진과 번호는 즉시 파기됩니다)';
   if(!confirm(msg)) return;
+  /* rj-v19: 번호 없이(예전 제출) 승인하면 진위 조회를 못 한 것 — 한 번 더 묻는다 */
+  if(result==='verified' && !d.lic && !confirm('번호 없이 사진만으로 승인할까요?')) return;
 
   /* 사진을 확실히 지운 다음에만 검수 결과를 저장한다.
      지우기에 실패하면 경로를 남겨두어 다시 시도할 수 있게 한다. */
@@ -513,6 +553,12 @@ function review(i, result){
         throw e;                                          // 그 밖의 실패는 진짜 실패
       });
   }
+  /* rj-v19: 사진 파기 다음, 결과 저장 전에 번호(license_check)도 파기 — 실패하면 결과 저장 안 함(사진과 같은 원칙).
+     없는 문서를 지우는 것은 Firestore 에서 성공으로 끝난다. */
+  task = task.then(function(){
+    return fb.deleteDoc(fb.doc(window._db,'license_check',d.id))
+      .catch(function(e){ var er = new Error('license_check'); er.code = 'rj/license-check'; er.orig = (e&&e.code)||''; throw er; });
+  });
   task.then(function(){
       return fb.updateDoc(fb.doc(window._db,'drivers',d.id), {
         licenseVerify: result,
@@ -521,12 +567,14 @@ function review(i, result){
       });
     })
     .then(function(){
-      toast(result==='verified' ? '✅ 승인 완료. 면허증 사진을 파기했습니다.' : '거절 처리. 면허증 사진을 파기했습니다.');
+      toast(result==='verified' ? '✅ 승인 완료. 면허증 사진과 번호를 파기했습니다.' : '거절 처리. 면허증 사진과 번호를 파기했습니다.');
       loadPending();
     })
     .catch(function(e){
       var code=(e && e.code)||'';
-      if(code.indexOf('storage/')===0){
+      if(code==='rj/license-check'){
+        alert('⚠️ 면허 번호를 지우지 못했습니다.\n\n검수 결과를 저장하지 않았습니다.\n(번호가 남은 채로 처리되면 안 되기 때문입니다)\n\n오류: '+(e.orig||code)+'\n\nFirestore 규칙(license_check 관리자 삭제)을 확인한 뒤 다시 시도해 주세요.');
+      } else if(code.indexOf('storage/')===0){
         alert('⚠️ 면허증 사진을 지우지 못했습니다.\n\n검수 결과를 저장하지 않았습니다.\n(사진이 남은 채로 승인되면 안 되기 때문입니다)\n\n오류: '+code+'\n\nStorage 규칙에서 관리자 삭제 권한을 확인한 뒤 다시 시도해 주세요.');
       } else {
         toast('처리 실패: '+(code||e.message));
