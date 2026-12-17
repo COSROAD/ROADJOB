@@ -350,9 +350,16 @@ function save(){
 }
 /* rj-v19: 면허 진위 조회용 번호 — 사진과 같이 메모리에만 둔다(D·localStorage 에 넣지 않음).
    서버에는 license_check/{uid} 에만 쓰고(관리자만 읽음), 사진 삭제·「나중에」·제출 뒤 즉시 비운다. */
-var LIC = { birth:'', licenseNo:'', serial:'' };
+var LIC = { birth:'', birthRaw:'', licenseNo:'', serial:'' };
 function licOk(){ return /^[0-9]{6}$/.test(LIC.birth) && /^[0-9]{12}$/.test(LIC.licenseNo) && /^[0-9A-Z]{6}$/.test(LIC.serial); }
-function licClear(){ LIC = { birth:'', licenseNo:'', serial:'' }; }
+function licClear(){ LIC = { birth:'', birthRaw:'', licenseNo:'', serial:'' }; }
+/* rj-v19 보완: 생년월일은 6자리(900101) 또는 8자리(19900101·2001…)로 받는다.
+   8자리가 19·20 으로 시작하면 뒤 6자리로 바꿔 저장 — 그 밖(7자리·19/20 아닌 8자리)은 형식 틀림(빈 값 → 버튼 비활성) */
+function licBirth(raw){
+  if(/^[0-9]{6}$/.test(raw)) return raw;
+  if(/^(19|20)[0-9]{6}$/.test(raw)) return raw.slice(2);
+  return '';
+}
 function live(){ return window._live === true; }
 function toast(m){ var t=document.getElementById('toast'); t.textContent=m; t.style.display='block';
   clearTimeout(window._tt); window._tt=setTimeout(function(){t.style.display='none';},2600); }
@@ -732,8 +739,8 @@ p4:function(){
     ? '<div class="preview"><img src="'+D.licenseImg+'"><button class="del" onclick="D.licenseImg=null;licClear();save();render()">삭제</button></div>'
       /* rj-v19: 진위 조회용 번호 3개 — 사진을 올릴 때만, 모두 필수 */
       +'<div class="hint" style="margin-top:12px;">면허증 앞면 번호와 오른쪽 아래 작은 6자리(암호일련번호)를 그대로 적어 주세요. 진위 조회에만 쓰고 확인 즉시 파기합니다.</div>'
-      +'<div class="field" style="margin-top:10px;"><label class="lb">생년월일 6자리 <span class="req">*</span></label>'
-      +'<input type="tel" id="f-lic-birth" inputmode="numeric" maxlength="6" placeholder="예) 900101" autocomplete="off" value="'+LIC.birth+'" oninput="LIC.birth=this.value.replace(/[^0-9]/g,\'\').slice(0,6);this.value=LIC.birth;chk()"></div>'
+      +'<div class="field" style="margin-top:10px;"><label class="lb">생년월일 (예 900101 또는 19900101) <span class="req">*</span></label>'
+      +'<input type="tel" id="f-lic-birth" inputmode="numeric" maxlength="8" placeholder="예) 900101" autocomplete="off" value="'+LIC.birthRaw+'" oninput="LIC.birthRaw=this.value.replace(/[^0-9]/g,\'\').slice(0,8);this.value=LIC.birthRaw;LIC.birth=licBirth(LIC.birthRaw);chk()"></div>'
       +'<div class="field"><label class="lb">운전면허번호 12자리 <span class="req">*</span></label>'
       +'<input type="tel" id="f-lic-no" inputmode="numeric" maxlength="20" placeholder="숫자만 (하이픈 없이)" autocomplete="off" value="'+LIC.licenseNo+'" oninput="LIC.licenseNo=this.value.replace(/[^0-9]/g,\'\').slice(0,12);this.value=LIC.licenseNo;chk()">'
       +'<div class="hint">지역명이 적힌 옛 면허(예: 서울 12-…)는 숫자 2자리 지역번호로 적어 주세요(서울 11 …) — 모르면 내 정보 → 문의</div></div>'
@@ -861,6 +868,7 @@ function finish(){
   }
 
   var task = Promise.resolve();
+  var licWritten = false;                // rj-v19 보완: ② 번호를 썼는가 — ③ drivers 가 실패하면 지운다
   if(D.licenseImg){
     setBusy(true,'면허증 올리는 중...');
     var r = fb.ref(window._st, 'license_review/'+u.uid+'.jpg');
@@ -870,6 +878,7 @@ function finish(){
       setBusy(true,'면허 정보 저장 중...');
       return fb.setDoc(fb.doc(window._db, col('license_check'), u.uid),
         { birth:LIC.birth, licenseNo:LIC.licenseNo, serial:LIC.serial, at:fb.serverTimestamp() })
+        .then(function(){ licWritten = true; })
         .catch(function(){ var er = new Error('license_check'); er.code = 'rj/license-check'; throw er; });
     });
   }
@@ -888,6 +897,11 @@ function finish(){
     .catch(function(e){
       setBusy(false,'완료');
       var code = (e && e.code) || '';
+      /* rj-v19 보완: 번호는 썼는데 ③ drivers 저장이 실패하면 번호만 남아 관리자 목록에도 안 뜬다 → 바로 지운다(실패 무시) */
+      if(licWritten){
+        licWritten = false;
+        fb.deleteDoc(fb.doc(window._db, col('license_check'), u.uid)).catch(function(){});
+      }
       if(code.indexOf('storage/') === 0){
         toast('면허증 사진을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.');
       } else if(code === 'rj/license-check'){
